@@ -403,7 +403,8 @@ body.pre #backdrop { display: none; }
   border-radius: 0; padding: 30px 26px 18px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
 }
 .tour-icon {
-  width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 0; display: grid; place-items: center;
+  width: fit-content; min-width: 72px; padding: 0 16px; white-space: nowrap; /* widens for several glyphs */
+  height: 72px; margin: 0 auto 14px; border-radius: 0; display: grid; place-items: center;
   font-size: 30px; letter-spacing: 0.08em; background: linear-gradient(135deg, var(--primary), var(--neon-purple));
   box-shadow: 0 10px 30px rgba(255, 43, 214, 0.4);
 }
@@ -414,7 +415,8 @@ body.pre #backdrop { display: none; }
 #tour-dots { display: flex; justify-content: center; gap: 6px; margin: 18px 0 10px; }
 #tour-dots i { width: 7px; height: 7px; border-radius: 0; background: var(--ink-600); transition: width 0.2s; }
 #tour-dots i.on { background: var(--primary); width: 20px; border-radius: 0; }
-.tour-nav { display: flex; justify-content: space-between; align-items: center; }
+.tour-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.tour-nav button { white-space: nowrap; }
 
 #toast {
   position: fixed; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 20; width: var(--panel-w);
@@ -470,6 +472,8 @@ body.pre #backdrop { display: none; }
   .card .card-ico { grid-row: auto; width: 34px; height: 34px; font-size: 17px; }
   .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .posters { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tour-card { padding: 26px 18px 14px; }
+  .tour-nav .primary { padding: 10px 16px; }
 }
 
 /* Desktop: a roomier side column. */
@@ -599,6 +603,14 @@ body.pre #backdrop { display: none; }
 
   body.tiny #section-select { letter-spacing: 0; font-size: 10px; padding: 4px 2px; }
   body.tiny .act { font-size: 10px; gap: 4px; }
+
+  /* The intro fits a phone held sideways. */
+  #tour, #empty { padding: 10px 16px; }
+  .tour-card { width: min(540px, 100%); padding: 14px 22px 8px; }
+  .tour-icon { height: 40px; min-width: 40px; padding: 0 12px; font-size: 19px; margin-bottom: 8px; }
+  .tour-card h2 { font-size: 19px; margin-bottom: 6px; }
+  .tour-card p { font-size: 14px; margin-bottom: 8px; }
+  #tour-dots { margin: 10px 0 2px; }
 
   .hero { min-height: 100dvh; }
   .hero-content { padding: 16px 0 20px; gap: 10px; }
