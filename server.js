@@ -176,20 +176,32 @@ async function details(mediaType, id) {
 // ---------------------------------------------------------------- state (decisions)
 
 const STATE_FILE = path.join(CONFIG_DIR, 'state.json');
-// decisions: { "movie:123": { action: "add"|"skip"|"later"|"unplayable", at: ms, title, requestId? } }
-let state = { decisions: {} };
+// users: { "<Seerr user id>": { name, decisions: { "movie:123": { action: "add"|"skip"|"later"|"unplayable", at: ms, title, requestId? } } } }
+// legacy: the one shared history from before per-person history, handed to
+// the API key's owner (or SEERR_USER_ID) the first time they show up.
+let state = { users: {}, legacy: null };
 
 function loadState() {
   try {
     const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     const ok = (v) => v && typeof v === 'object' && !Array.isArray(v);
-    if (!ok(data) || !ok(data.decisions ?? {})) throw new Error('unexpected content');
-    state = { ...data, decisions: {} };
+    if (!ok(data) || !ok(data.decisions ?? {}) || !ok(data.users ?? {})) throw new Error('unexpected content');
     // Drop broken entries (e.g. hand edits) instead of failing on every lookup.
     // A missing time counts as long ago: "later" expires and an add can't be undone.
-    for (const [k, d] of Object.entries(data.decisions || {})) {
-      if (ok(d) && typeof d.action === 'string') state.decisions[k] = Number.isFinite(d.at) ? d : { ...d, at: 0 };
+    const clean = (decisions) => {
+      const out = {};
+      for (const [k, d] of Object.entries(ok(decisions) ? decisions : {})) {
+        if (ok(d) && typeof d.action === 'string') out[k] = Number.isFinite(d.at) ? d : { ...d, at: 0 };
+      }
+      return out;
+    };
+    state = { users: {}, legacy: null };
+    for (const [id, u] of Object.entries(data.users || {})) {
+      if (/^\d+$/.test(id) && ok(u)) state.users[id] = { name: String(u.name || `user ${id}`), decisions: clean(u.decisions) };
     }
+    // Before per-person history: one shared "decisions" (or a legacy bucket not handed over yet).
+    const legacy = data.decisions || data.legacy?.decisions;
+    if (legacy && Object.keys(legacy).length) state.legacy = { decisions: clean(legacy) };
   } catch (e) {
     if (e.code === 'ENOENT') return;
     // The next save replaces the file: keep a copy of what couldn't be read.
@@ -233,23 +245,17 @@ const EXPIRY = {
   unplayable: () => 30 * 86400e3,
 };
 
-function isDecided(key) {
-  const d = state.decisions[key];
+function isDecided(v, key) {
+  const d = v.decisions[key];
   if (!d) return false;
   const ttl = EXPIRY[d.action]?.();
   if (ttl && Date.now() - d.at > ttl) {
-    delete state.decisions[key];
+    delete v.decisions[key];
     return false;
   }
   return true;
 }
 
-// Titles handed to a client recently but not decided on yet. Keeps two
-// tabs (or a quick reload) from getting the same trailer twice in a row.
-const served = new Map(); // key -> ms
-// Titles handed to a page, by key: where they came from, so a page that
-// releases them unseen (reload, section switch) can put them back.
-const handedOut = new Map(); // key -> { sec, item, gen, at }
 const SERVED_TTL = 2 * 3600 * 1000;
 
 // ---------------------------------------------------------------- feed sources
@@ -286,10 +292,9 @@ function makeListSource(id, reason, p, fixedType, query = () => ({ language: CFG
 }
 
 // "Because you requested X": seeded by the user's Seerr requests plus the
-// titles added from the feed, most recent first.
-const recSources = new Set(); // every section's rec source, so new adds seed them all
-
-function makeRecSource() {
+// titles added from the feed, most recent first. One per section of each
+// person (v.recSources), so their new adds seed them all.
+function makeRecSource(v) {
   const src = {
     id: 'recs',
     buf: [],
@@ -300,7 +305,7 @@ function makeRecSource() {
       const list = [];
       this.seeds = list; // titles added meanwhile land here, ahead of the history
       try {
-        const requestedBy = CFG.userId || (await seerr('GET', '/auth/me')).id;
+        const requestedBy = v.id;
         const r = await seerr('GET', '/request', {
           query: { take: 40, sort: 'added', sortDirection: 'desc', filter: 'all', requestedBy },
         });
@@ -390,12 +395,12 @@ function makeRecSource() {
       }
     },
   };
-  recSources.add(src);
+  v.recSources.add(src);
   return src;
 }
 
 const SOURCE_FACTORIES = {
-  recs: makeRecSource,
+  recs: (v) => makeRecSource(v),
   trending: () => makeListSource('trending', 'Trending', '/discover/trending'),
   movies: () => makeListSource('movies', 'Popular movie', '/discover/movies', 'movie', () => ({})),
   tv: () => makeListSource('tv', 'Popular series', '/discover/tv', 'tv', () => ({})),
@@ -584,13 +589,14 @@ const sectionDefs = () => [...BUILTIN_SECTIONS, ...lists.map(listDef)];
 
 const RESET_MS = 6 * 3600 * 1000;
 
-function makeSection(def) {
+function makeSection(def, v) {
   const factories = def.list
     ? Object.fromEntries(MEDIA.map((t) => [`list-${t}`, () => makeListSource(`list-${t}`, def.list.name, `/discover/${t === 'movie' ? 'movies' : 'tv'}`, t, () => listQuery(def.list, t))]))
     : SOURCE_FACTORIES;
   return {
     ...def,
-    sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, factories[id]()])),
+    v, // whose feed this is
+    sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, factories[id](v)])),
     pos: 0,
     ready: [],
     exhausted: new Set(),
@@ -601,13 +607,64 @@ function makeSection(def) {
 }
 
 let lists = loadLists();
-const sections = new Map(sectionDefs().map((def) => [def.id, makeSection(def)]));
 
 // Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
 // An unknown saved value would otherwise make every later save fail.
-if (!sections.has(CFG.defaultSection)) {
+if (!sectionDefs().some((d) => d.id === CFG.defaultSection)) {
   console.error(`ignoring default section "${CFG.defaultSection}": no such section`);
   CFG.defaultSection = SETTINGS.defaultSection[1];
+}
+
+// ---------------------------------------------------------------- viewers
+//
+// Each person has their own history, feeds and reservations: a title one of
+// them skipped still shows for the others.
+const viewers = new Map(); // Seerr user id -> viewer
+
+function getViewer(id, name) {
+  const uid = String(id);
+  let v = viewers.get(uid);
+  if (v) {
+    if (name && name !== v.name) v.name = state.users[uid].name = name;
+    return v;
+  }
+  if (!state.users[uid]) state.users[uid] = { name: name || `user ${uid}`, decisions: {} };
+  else if (name) state.users[uid].name = name;
+  v = {
+    id: Number(uid),
+    get name() { return state.users[uid].name; },
+    set name(n) { state.users[uid].name = n; },
+    get decisions() { return state.users[uid].decisions; },
+    // Titles handed to this person's pages recently but not decided on yet.
+    // Keeps two tabs (or a quick reload) from getting the same trailer twice in a row.
+    served: new Map(), // key -> ms
+    // Where handed-out titles came from, so a page that releases them unseen
+    // (reload, section switch) can put them back.
+    handedOut: new Map(), // key -> { sec, item, gen, at }
+    recSources: new Set(),
+  };
+  v.sections = new Map(sectionDefs().map((def) => [def.id, makeSection(def, v)]));
+  viewers.set(uid, v);
+  adoptLegacy(v);
+  if (configured()) warmAll(v);
+  return v;
+}
+
+// The shared history from before per-person history goes to the API key's
+// owner (or SEERR_USER_ID): that's whose name the requests were made in.
+let keyOwnerId = null;
+async function keyOwner() {
+  if (keyOwnerId == null) keyOwnerId = (await seerr('GET', '/auth/me')).id;
+  return keyOwnerId;
+}
+function adoptLegacy(v) {
+  if (!state.legacy) return;
+  const owner = CFG.userId ?? keyOwnerId;
+  if (owner == null || Number(owner) !== v.id) return;
+  for (const [k, d] of Object.entries(state.legacy.decisions)) if (!(k in v.decisions)) v.decisions[k] = d;
+  log(`${Object.keys(state.legacy.decisions).length} decisions from the shared history are now ${v.name}'s`);
+  state.legacy = null;
+  saveState();
 }
 
 // Discover lists change over the day: start over from page 1 every few hours,
@@ -626,11 +683,12 @@ function maybeResetSection(sec, force = false) {
 }
 
 // A source of one media type is off when Settings leave that type out.
+const SOURCE_TYPE = { movies: 'movie', upMovies: 'movie', tv: 'tv', upTv: 'tv', 'list-movie': 'movie', 'list-tv': 'tv' };
 function sourceAllowed(sec, id) {
-  const t = sec.sources[id]?.mediaType;
+  const t = SOURCE_TYPE[id];
   return !t || CFG.mediaTypes.includes(t);
 }
-const sectionShown = (sec) => sec.pattern.some((id) => sourceAllowed(sec, id));
+const sectionShown = (def) => def.pattern.some((id) => sourceAllowed(def, id));
 
 // gen: the feed generation the build started in. Once settings reset the
 // feeds, a build still running must not take titles off the fresh lists.
@@ -803,12 +861,12 @@ function toItem(c, d, videos, ratingList = [], region = null) {
   };
 }
 
-function eligible(c) {
+function eligible(v, c) {
   const key = `${c.mediaType}:${c.id}`;
   if (!CFG.mediaTypes.includes(c.mediaType) || c.adult) return false;
   if (!WANTED_STATUS.has(c.mediaInfo?.status)) return false;
-  if (isDecided(key)) return false;
-  const s = served.get(key);
+  if (isDecided(v, key)) return false;
+  const s = v.served.get(key);
   if (s && Date.now() - s < SERVED_TTL) return false;
   return true;
 }
@@ -824,9 +882,9 @@ async function buildFeed(sec, n, exclude) {
       const c = await nextCandidate(sec, gen);
       if (!c) break;
       const key = `${c.mediaType}:${c.id}`;
-      if (seen.has(key) || exclude.has(key) || !eligible(c)) continue;
+      if (seen.has(key) || exclude.has(key) || !eligible(sec.v, c)) continue;
       seen.add(key);
-      served.set(key, Date.now()); // reserve before the async details call
+      sec.v.served.set(key, Date.now()); // reserve before the async details call
       batch.push(c);
     }
     if (!batch.length) break;
@@ -849,7 +907,7 @@ async function buildFeed(sec, n, exclude) {
           else {
             failed.push(c);
             // After a settings reset served was cleared: this key may be a fresh build's reservation now.
-            if (gen === feedGeneration) served.delete(`${c.mediaType}:${c.id}`);
+            if (gen === feedGeneration) sec.v.served.delete(`${c.mediaType}:${c.id}`);
           }
           return null;
         }
@@ -872,7 +930,7 @@ async function buildFeed(sec, n, exclude) {
       // Otherwise settings reset the feeds: served was cleared, nothing to give back.
       // A list edited or deleted meanwhile: free them for the other sections.
       else if (gen === feedGeneration) {
-        if (sec.dead) served.delete(it.key);
+        if (sec.dead) sec.v.served.delete(it.key);
         else sec.ready.push(it);
       }
     }
@@ -890,7 +948,7 @@ async function buildFeed(sec, n, exclude) {
 // Serialize feed builds so concurrent calls never hand out the same title.
 // One title by key ("movie:123"), for restoring the page after a reload or
 // opening a shared link.
-async function oneItem(key) {
+async function oneItem(v, key) {
   const m = /^(movie|tv):(\d+)$/.exec(String(key || ''));
   if (!m) throw new SeerrError(400, 'bad key');
   const mediaType = m[1];
@@ -898,7 +956,7 @@ async function oneItem(key) {
   const d = await details(mediaType, id);
   const videos = pickVideos(d);
   if (!videos.length) throw new SeerrError(404, 'no trailer for this title');
-  served.set(key, Date.now());
+  v.served.set(key, Date.now());
   const item = toItem({ mediaType, id, reason: '' }, d, videos, await ratings(mediaType, id, d), await streamingRegion());
   const status = d.mediaInfo?.status;
   item.status = WANTED_STATUS.has(status) ? null : status; // already requested/available
@@ -930,7 +988,7 @@ function topUp(sec) {
     // Settings changed meanwhile: drop them (served was cleared with the reset,
     // deleting now could free a fresh build's reservation of the same title).
     if (gen !== feedGeneration) return;
-    if (sec.dead) for (const it of items) served.delete(it.key); // list edited or deleted meanwhile
+    if (sec.dead) for (const it of items) sec.v.served.delete(it.key); // list edited or deleted meanwhile
     else sec.ready.push(...items);
   }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
     .finally(() => {
@@ -942,8 +1000,8 @@ function topUp(sec) {
 
 // Lists are only warmed once opened: a narrow list would otherwise reserve
 // titles other sections then can't show, and every list costs Seerr calls at boot.
-function warmAll() {
-  for (const sec of sections.values()) if (!sec.list) topUp(sec);
+function warmAll(only = null) {
+  for (const v of only ? [only] : viewers.values()) for (const sec of v.sections.values()) if (!sec.list) topUp(sec);
 }
 
 let feedGeneration = 0;
@@ -953,11 +1011,12 @@ let feedGeneration = 0;
 function takeReady(sec, n, exclude) {
   const out = [];
   const keep = [];
+  const { v } = sec;
   for (const it of sec.ready) {
-    const h = handedOut.get(it.key);
-    if (isDecided(it.key) || (h && Date.now() - h.at < SERVED_TTL)) continue;
+    const h = v.handedOut.get(it.key);
+    if (isDecided(v, it.key) || (h && Date.now() - h.at < SERVED_TTL)) continue;
     if (out.length < n && !exclude.has(it.key)) {
-      served.set(it.key, Date.now());
+      v.served.set(it.key, Date.now());
       out.push(it);
     } else {
       keep.push(it);
@@ -983,6 +1042,7 @@ async function feed(sec, n, exclude) {
       return gen === feedGeneration ? built : buildFeed(sec, n, exclude);
     })));
   }
+  const { handedOut } = sec.v;
   for (const it of out) {
     handedOut.delete(it.key);
     handedOut.set(it.key, { sec, item: it, gen: feedGeneration, at: Date.now() });
@@ -992,17 +1052,17 @@ async function feed(sec, n, exclude) {
   return out;
 }
 
-// A page gave titles back without showing them: next in line again for everyone.
-function release(keys) {
+// A page gave titles back without showing them: next in line again in this person's feeds.
+function release(v, keys) {
   // Backwards, so unshift() keeps the page's order.
   for (const k of (Array.isArray(keys) ? keys.map(String) : []).reverse()) {
-    served.delete(k);
-    const h = handedOut.get(k);
-    handedOut.delete(k);
-    if (!h || !h.item || h.gen !== feedGeneration || isDecided(k) || h.sec.dead || h.sec.ready.some((x) => x.key === k)) continue;
+    v.served.delete(k);
+    const h = v.handedOut.get(k);
+    v.handedOut.delete(k);
+    if (!h || !h.item || h.gen !== feedGeneration || isDecided(v, k) || h.sec.dead || h.sec.ready.some((x) => x.key === k)) continue;
     // Back in this section's ready pool: still reserved, so another section
     // doesn't build and hand out the same title meanwhile.
-    served.set(k, Date.now());
+    v.served.set(k, Date.now());
     h.sec.ready.unshift(h.item);
   }
 }
@@ -1038,7 +1098,8 @@ async function profiles() {
   return data;
 }
 
-async function act({ mediaType, tmdbId, action, title, profileId }) {
+async function act(v, { mediaType, tmdbId, action, title, profileId }) {
+  const { served, handedOut } = v;
   const key = `${mediaType}:${tmdbId}`;
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
   if (!['add', 'skip', 'later', 'unplayable', 'seen'].includes(action)) throw new SeerrError(400, 'unknown action');
@@ -1088,14 +1149,14 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
       }
     }
     const req = await seerr('POST', '/request', { body });
-    state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id, ownsMedia: !preexisting };
-    for (const src of recSources) src.addSeed({ mediaType, id: tmdbId, title });
+    v.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id, ownsMedia: !preexisting };
+    for (const src of v.recSources) src.addSeed({ mediaType, id: tmdbId, title });
     log(`requested ${key} ${title || ''} (request ${req?.id}${profileName ? `, profile ${profileName}` : ''})`);
   } else if (action === 'seen') {
     // Watched to the end without a decision: may come back in a later session.
     return { ok: true };
   } else {
-    state.decisions[key] = { action, at: Date.now(), title };
+    v.decisions[key] = { action, at: Date.now(), title };
   }
   saveState();
   return { ok: true };
@@ -1103,9 +1164,9 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
 
 const UNDO_ADD_MS = 10 * 60 * 1000;
 
-async function undo({ mediaType, tmdbId }) {
+async function undo(v, { mediaType, tmdbId }) {
   const key = `${mediaType}:${tmdbId}`;
-  const d = state.decisions[key];
+  const d = v.decisions[key];
   if (!d) return { ok: true };
   if (d.action === 'add') {
     // Undoing an add deletes things in Seerr and Radarr/Sonarr; only allow it
@@ -1134,22 +1195,22 @@ async function undo({ mediaType, tmdbId }) {
       }
     }
     log(`undid request ${d.requestId} for ${key}`);
-    for (const src of recSources) src.removeSeed(mediaType, tmdbId);
+    for (const src of v.recSources) src.removeSeed(mediaType, tmdbId);
   }
-  delete state.decisions[key];
+  delete v.decisions[key];
   // The page shows it again: keep other sections from handing it out meanwhile
   // (served for builds; a hand-out record for copies already in ready pools).
-  served.set(key, Date.now());
-  const h = handedOut.get(key);
+  v.served.set(key, Date.now());
+  const h = v.handedOut.get(key);
   if (h) h.at = Date.now(); // kept by act(): a release puts the title back in its section
-  else handedOut.set(key, { sec: null, item: null, gen: feedGeneration, at: Date.now() });
+  else v.handedOut.set(key, { sec: null, item: null, gen: feedGeneration, at: Date.now() });
   saveState();
   return { ok: true };
 }
 
 // ---------------------------------------------------------------- settings API
 
-const SECTION_LIST = () => [...sections.values()].map(({ id, label }) => ({ id, label }));
+const SECTION_LIST = () => sectionDefs().map(({ id, label }) => ({ id, label }));
 
 function publicSettings() {
   const values = {};
@@ -1202,16 +1263,19 @@ function resetFeeds() {
   feedGeneration += 1;
   seerrRegion = { t: 0, value: null };
   profilesCache = { t: 0, data: null };
-  for (const sec of sections.values()) {
-    maybeResetSection(sec, true);
-    sec.ready = [];
+  keyOwnerId = null; // another Seerr or key: maybe another owner
+  for (const v of viewers.values()) {
+    for (const sec of v.sections.values()) {
+      maybeResetSection(sec, true);
+      sec.ready = [];
+    }
+    v.served.clear();
+    v.handedOut.clear();
   }
   detailsCache.clear();
   ratingsCache.clear();
   optionsCache.clear(); // the lists editor's genres, services and ratings
   sharedOptions = null;
-  served.clear();
-  handedOut.clear();
   warmAll();
 }
 
@@ -1222,7 +1286,7 @@ async function saveSettings(body) {
     if (key === 'apiKey' && !body.apiKey) continue; // left blank = keep the saved key
     next[key] = parse(body[key]);
   }
-  if ('defaultSection' in next && !sections.has(next.defaultSection)) throw bad('Unknown section');
+  if ('defaultSection' in next && !sectionDefs().some((d) => d.id === next.defaultSection)) throw bad('Unknown section');
 
   const urlChanged = 'seerrUrl' in next && next.seerrUrl !== CFG.seerrUrl;
   if (urlChanged && !next.apiKey) throw bad('Enter the API key again when changing the Seerr URL');
@@ -1274,11 +1338,13 @@ async function commitLists(next) {
 // A list's section starts over on its new filters. Only that section: the
 // rest of the feed (and the title on screen, and its undo) stays as it was.
 function dropSection(id) {
-  const old = sections.get(id);
-  if (!old) return;
-  old.dead = true; // builds still running throw their titles away
-  for (const it of old.ready) served.delete(it.key); // never shown: free for the other sections
-  old.ready = [];
+  for (const v of viewers.values()) {
+    const old = v.sections.get(id);
+    if (!old) continue;
+    old.dead = true; // builds still running throw their titles away
+    for (const it of old.ready) v.served.delete(it.key); // never shown: free for the other sections
+    old.ready = [];
+  }
 }
 
 async function putList(raw) {
@@ -1291,7 +1357,7 @@ async function putList(raw) {
   await commitLists(next);
   const def = listDef(l);
   dropSection(def.id);
-  sections.set(def.id, makeSection(def)); // same key: an edited list keeps its place
+  for (const v of viewers.values()) v.sections.set(def.id, makeSection(def, v)); // same key: an edited list keeps its place
   log(`list ${i < 0 ? 'added' : 'saved'}: ${l.name}`, listTypes(l).map((t) => `${t} ${JSON.stringify(listQuery(l, t))}`).join(' '));
   return { list: l, lists };
 }
@@ -1302,7 +1368,7 @@ async function deleteList(id) {
   await commitLists(lists.filter((x) => x !== l));
   const secId = listDef(l).id;
   dropSection(secId);
-  sections.delete(secId);
+  for (const v of viewers.values()) v.sections.delete(secId);
   // It was the start page: back to the default, or every later settings save would fail.
   if (CFG.defaultSection === secId) {
     CFG.defaultSection = SETTINGS.defaultSection[1];
@@ -1588,31 +1654,39 @@ async function seerrUsers() {
   }
 }
 
-function stats() {
+function stats(v) {
   const counts = { add: 0, skip: 0, later: 0, unplayable: 0 };
-  for (const key of Object.keys(state.decisions)) {
-    if (!isDecided(key)) continue; // also drops expired entries
-    const a = state.decisions[key].action;
+  for (const key of Object.keys(v.decisions)) {
+    if (!isDecided(v, key)) continue; // also drops expired entries
+    const a = v.decisions[key].action;
     if (a in counts) counts[a] += 1;
   }
   return counts;
 }
 
-function clearHistory(actions) {
+// One person's history: the others' feeds (and the title they're watching) stay as they are.
+function clearHistory(v, actions) {
   const wanted = new Set((Array.isArray(actions) ? actions : []).filter((a) => ['skip', 'later', 'unplayable'].includes(a)));
   let n = 0;
-  for (const [key, d] of Object.entries(state.decisions)) {
+  for (const [key, d] of Object.entries(v.decisions)) {
     if (wanted.has(d.action)) {
-      delete state.decisions[key];
+      delete v.decisions[key];
       n += 1;
     }
   }
   saveState();
-  resetFeeds();
-  return { cleared: n, stats: stats() };
+  // Cleared titles can show up again: start this person's lists over from page 1.
+  if (n) for (const sec of v.sections.values()) maybeResetSection(sec, true);
+  return { cleared: n, stats: stats(v) };
 }
 
 // ---------------------------------------------------------------- HTTP
+
+// Whose feed a request is for. For now everyone is the API key's owner.
+async function viewerFor(req) {
+  const id = await keyOwner();
+  return getViewer(id);
+}
 
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -1673,14 +1747,15 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname === '/api/config' && req.method === 'GET') {
+      const v = configured() ? await viewerFor(req).catch(() => null) : null;
       return send(res, 200, {
         configured: configured(),
         language: CFG.language,
         defaultSection: CFG.defaultSection,
         laterDays: CFG.laterDays,
         seerrUrl: publicSeerrUrl(),
-        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaTypes: list ? listTypes(list).filter((t) => CFG.mediaTypes.includes(t)) : undefined })),
-        stats: stats(),
+        sections: sectionDefs().filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaTypes: list ? listTypes(list).filter((t) => CFG.mediaTypes.includes(t)) : undefined })),
+        stats: v ? stats(v) : null,
         version: VERSION,
       });
     }
@@ -1713,15 +1788,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/profiles' && req.method === 'GET') return send(res, 200, await profiles());
     if (url.pathname === '/api/seerr/users' && req.method === 'GET') return send(res, 200, { users: await seerrUsers() });
-    if (url.pathname === '/api/stats' && req.method === 'GET') return send(res, 200, stats());
-    if (url.pathname === '/api/history/clear' && req.method === 'POST') return send(res, 200, clearHistory((await readJson(req)).actions));
+    if (url.pathname === '/api/stats' && req.method === 'GET') return send(res, 200, stats(await viewerFor(req)));
+    if (url.pathname === '/api/history/clear' && req.method === 'POST') return send(res, 200, clearHistory(await viewerFor(req), (await readJson(req)).actions));
     if (url.pathname.startsWith('/api/') && ['/api/feed', '/api/action', '/api/undo'].includes(url.pathname) && !configured()) {
       return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
     }
     if (url.pathname === '/api/feed' && req.method === 'GET') {
       const n = Math.min(Math.max(Number(url.searchParams.get('n')) || 4, 1), 10);
       const exclude = new Set((url.searchParams.get('exclude') || '').split(',').filter(Boolean));
-      const sec = sections.get(url.searchParams.get('section') || 'foryou');
+      const sec = (await viewerFor(req)).sections.get(url.searchParams.get('section') || 'foryou');
       if (!sec) return send(res, 404, { error: 'unknown section' });
       const items = await feed(sec, n, exclude);
       // Empty because Seerr is failing right now, not because the section ran dry.
@@ -1730,16 +1805,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/item' && req.method === 'GET') {
       if (!configured()) return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
-      return send(res, 200, await oneItem(url.searchParams.get('key')));
+      return send(res, 200, await oneItem(await viewerFor(req), url.searchParams.get('key')));
     }
     if (url.pathname === '/api/release' && req.method === 'POST') {
       // Titles a page had queued but never showed (e.g. after switching section).
       const { keys } = await readJson(req);
-      release(keys);
+      release(await viewerFor(req), keys);
       return send(res, 200, { ok: true });
     }
-    if (url.pathname === '/api/action' && req.method === 'POST') return send(res, 200, await act(await readJson(req)));
-    if (url.pathname === '/api/undo' && req.method === 'POST') return send(res, 200, await undo(await readJson(req)));
+    if (url.pathname === '/api/action' && req.method === 'POST') return send(res, 200, await act(await viewerFor(req), await readJson(req)));
+    if (url.pathname === '/api/undo' && req.method === 'POST') return send(res, 200, await undo(await viewerFor(req), await readJson(req)));
     if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
     send(res, 404, { error: 'not found' });
   } catch (e) {
@@ -1751,7 +1826,7 @@ const server = http.createServer(async (req, res) => {
 
 loadState();
 server.listen(PORT, () => {
-  if (configured()) warmAll();
+  if (configured()) viewerFor(null).catch(() => {}); // warm up the owner's feeds
   log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
 });
 
