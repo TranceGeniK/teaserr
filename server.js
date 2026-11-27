@@ -103,7 +103,13 @@ function loadSettings() {
     CFG[key] = value;
   }
   // An API key from the environment must never be sent to a URL typed in the UI.
-  if (locked.has('apiKey')) locked.add('seerrUrl');
+  if (locked.has('apiKey')) {
+    if (!locked.has('seerrUrl')) {
+      if (CFG.seerrUrl) console.error('ignoring the saved Seerr URL: SEERR_API_KEY is set, so SEERR_URL must be set too');
+      CFG.seerrUrl = '';
+    }
+    locked.add('seerrUrl');
+  }
 }
 
 const configured = () => Boolean(CFG.seerrUrl && CFG.apiKey);
@@ -277,6 +283,7 @@ function makeRecSource() {
     buf: [],
     seeds: null, // [{ mediaType, id, title? }]
     usedSeeds: new Set(),
+    seedFails: new Map(), // seed key -> failed attempts
     async loadSeeds() {
       const list = [];
       this.seeds = list; // titles added meanwhile land here, ahead of the history
@@ -305,6 +312,7 @@ function makeRecSource() {
       this.buf = [];
       this.seeds = null;
       this.usedSeeds.clear();
+      this.seedFails.clear();
     },
     // Pull three seeds at a time and interleave them, so one title doesn't
     // fill the next twenty slots on its own.
@@ -314,11 +322,20 @@ function makeRecSource() {
       const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
       if (!seeds.length) return false;
       const results = await Promise.all(seeds.map((s) => this.fromSeed(s)));
-      if (results.every((l) => l === null)) {
-        // Seerr hiccup on every seed: keep them for the retry instead of using them up.
-        for (const s of seeds) this.usedSeeds.delete(`${s.mediaType}:${s.id}`);
-        throw new Error('could not load recommendations');
-      }
+      // Seerr hiccup on a seed: keep it for a retry instead of using it up, but
+      // only a few times (Seerr answers 500 for titles TMDB no longer has).
+      let retrying = false;
+      seeds.forEach((s, i) => {
+        if (results[i] !== null) return;
+        const k = `${s.mediaType}:${s.id}`;
+        const fails = (this.seedFails.get(k) || 0) + 1;
+        this.seedFails.set(k, fails);
+        if (fails < 3) {
+          this.usedSeeds.delete(k);
+          retrying = true;
+        }
+      });
+      if (retrying && results.every((l) => l === null)) throw new Error('could not load recommendations');
       const lists = results.map((l) => l || []);
       for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
       return true;
@@ -389,6 +406,8 @@ const sections = new Map(
       pos: 0,
       ready: [],
       exhausted: new Set(),
+      requeue: [], // candidates whose details failed on a Seerr hiccup
+      failedAt: 0,
       lastReset: Date.now(),
     },
   ]),
@@ -400,6 +419,8 @@ function maybeResetSection(sec, force = false) {
   if (!force && Date.now() - sec.lastReset < RESET_MS) return;
   sec.lastReset = Date.now();
   sec.exhausted.clear();
+  sec.requeue = [];
+  sec.failedAt = 0;
   for (const src of Object.values(sec.sources)) {
     src.retryAt = 0;
     if (src.reset) src.reset();
@@ -415,6 +436,8 @@ function sourceAllowed(id) {
 
 async function nextCandidate(sec) {
   maybeResetSection(sec);
+  // Titles a Seerr hiccup kept from being built: try them again first, a minute later.
+  if (sec.requeue.length && Date.now() - sec.failedAt > 60 * 1000) return sec.requeue.shift();
   if (sec.pattern.every((id) => sec.exhausted.has(id) || !sourceAllowed(id))) {
     // Ran dry: start over (decided and recently served titles stay filtered),
     // but at most every 10 minutes so an empty section doesn't hammer Seerr.
@@ -484,6 +507,7 @@ function fetchRatings(mediaType, id) {
     // again soon (the TTL check below treats `retry` entries as 10 min old max).
     .catch((e) => ({ ...(e.status === 404 ? {} : { retry: true }) }))
     .then((data) => {
+      data = data || {};
       ratingsCache.set(k, { t: data.retry ? Date.now() - DETAILS_TTL + 10 * 60 * 1000 : Date.now(), data });
       if (ratingsCache.size > 3000) ratingsCache.delete(ratingsCache.keys().next().value);
       return data;
@@ -603,6 +627,7 @@ async function buildFeed(sec, n, exclude) {
       batch.push(c);
     }
     if (!batch.length) break;
+    let hiccup = false;
     const items = await Promise.all(
       batch.map(async (c) => {
         try {
@@ -613,6 +638,12 @@ async function buildFeed(sec, n, exclude) {
           return toItem(c, d, videos, await ratings(c.mediaType, c.id, d), region);
         } catch (e) {
           log(`details ${c.mediaType}:${c.id} failed:`, e.message);
+          if (!(e.status >= 400 && e.status < 500)) {
+            // Seerr down, not a bad title: give it back instead of losing it.
+            hiccup = true;
+            served.delete(`${c.mediaType}:${c.id}`);
+            if (gen === feedGeneration) sec.requeue.push(c);
+          }
           return null;
         }
       }),
@@ -624,6 +655,11 @@ async function buildFeed(sec, n, exclude) {
       // so keep them ready instead of losing them until the section resets.
       else if (gen === feedGeneration) sec.ready.push(it);
       else served.delete(it.key);
+    }
+    if (hiccup) {
+      // Don't burn through the rest of the lists while Seerr is failing.
+      sec.failedAt = Date.now();
+      break;
     }
   }
   return out;
@@ -774,9 +810,16 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
   // Watched without a decision: stays reserved for a while, so another section
   // doesn't hand the same trailer out again right away.
-  if (action === 'seen') served.set(key, Date.now());
-  else served.delete(key);
-  handedOut.delete(key);
+  // Its hand-out record stays too: takeReady() checks it, not served, for the
+  // other sections' ready pools.
+  if (action === 'seen') {
+    served.set(key, Date.now());
+    const h = handedOut.get(key);
+    if (h) h.at = Date.now();
+  } else {
+    served.delete(key);
+    handedOut.delete(key);
+  }
 
   if (action === 'add') {
     // Was the title already in Radarr/Sonarr (Seerr not synced yet, or files
@@ -842,7 +885,11 @@ async function undo({ mediaType, tmdbId }) {
       } catch (e) {
         log(`could not remove ${key} from Radarr/Sonarr (needs an admin API key):`, e.message);
       }
-      await seerr('DELETE', `/media/${d.mediaId}`);
+      try {
+        await seerr('DELETE', `/media/${d.mediaId}`);
+      } catch (e) {
+        if (e.status !== 404) throw e; // already gone in Seerr: nothing left to undo
+      }
     } else if (d.requestId) {
       // The title was in Radarr/Sonarr before this request (or we couldn't
       // tell): only take the request back, never its files.
@@ -855,6 +902,8 @@ async function undo({ mediaType, tmdbId }) {
     log(`undid request ${d.requestId} for ${key}`);
   }
   delete state.decisions[key];
+  // The page shows it again: keep other sections from handing it out meanwhile.
+  served.set(key, Date.now());
   saveState();
   return { ok: true };
 }
@@ -1231,7 +1280,7 @@ const server = http.createServer(async (req, res) => {
       if (!sec) return send(res, 404, { error: 'unknown section' });
       const items = await feed(sec, n, exclude);
       // Empty because Seerr is failing right now, not because the section ran dry.
-      const failing = !items.length && Object.values(sec.sources).some((s) => s.retryAt > Date.now());
+      const failing = !items.length && (Date.now() - sec.failedAt < 60 * 1000 || Object.values(sec.sources).some((s) => s.retryAt > Date.now()));
       return send(res, 200, { items, failing });
     }
     if (url.pathname === '/api/item' && req.method === 'GET') {
