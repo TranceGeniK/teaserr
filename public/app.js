@@ -321,7 +321,6 @@ function showEmpty() {
   $('empty-tabs').classList.toggle('hidden', failed);
   const retry = $('empty-retry');
   retry.classList.toggle('hidden', !failed);
-  retry.disabled = false;
   retry.textContent = '↻ Try again';
   el.classList.remove('hidden');
   if (failed && wasHidden) retry.focus();
@@ -335,8 +334,7 @@ function showEmpty() {
 function retryFeed() {
   clearTimeout(emptyTimer);
   exhausted = false;
-  $('empty-retry').disabled = true;
-  $('empty-retry').textContent = 'Trying…';
+  $('empty-retry').textContent = 'Trying…'; // not disabled: it would drop keyboard focus
   next();
 }
 
@@ -560,6 +558,12 @@ $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
 $('toast-undo').onclick = $('undo').onclick = undo;
 $('empty-retry').onclick = retryFeed;
+// On that screen Space presses the focused button (Try again, a section): there's nothing to pause.
+for (const ev of ['keydown', 'keyup']) {
+  $('empty').addEventListener(ev, (e) => {
+    if (e.key === ' ') e.stopPropagation();
+  });
+}
 $('landing-retry').onclick = async () => {
   $('landing-retry').disabled = true;
   exhausted = false;
