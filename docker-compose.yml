@@ -1,7 +1,7 @@
 services:
-  reelseerr:
-    image: ghcr.io/trancegenik/reelseerr:latest
-    container_name: reelseerr
+  teaserr:
+    image: ghcr.io/trancegenik/teaserr:latest
+    container_name: teaserr
     restart: unless-stopped
     ports:
       - "8484:8484"

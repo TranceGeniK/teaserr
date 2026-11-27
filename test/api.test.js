@@ -11,7 +11,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const MOCK = 5099;
 const PORT = 18496;
-const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'reelseerr-api-'));
+const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'teaserr-api-'));
 const base = `http://127.0.0.1:${PORT}`;
 const seerr = `http://127.0.0.1:${MOCK}`;
 const procs = [];
@@ -39,7 +39,7 @@ const startServer = async () => {
 };
 const stop = (p) => new Promise((r) => { p.on('exit', r); p.kill('SIGTERM'); });
 
-// One browser: its own Reelseerr cookie.
+// One browser: its own Teaserr cookie.
 function client() {
   const c = { cookie: '' };
   c.api = async (p, body, method = body ? 'POST' : 'GET') => {

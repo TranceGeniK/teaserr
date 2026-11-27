@@ -11,10 +11,10 @@ const { chromium } = require(process.argv[2]);
 const out = process.argv[3];
 const ROOT = path.join(__dirname, '..');
 const BASE = 'http://127.0.0.1:18497';
-const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'reelseerr-signin-'));
+const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'teaserr-signin-'));
 fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ seerrUrl: 'http://127.0.0.1:5097', apiKey: 'mock-key', minQuality: 0 }));
 // A second server, not connected yet: its setup asks for the code in its log.
-const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'reelseerr-setup-'));
+const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'teaserr-setup-'));
 const FRESH = 'http://127.0.0.1:18498';
 const procs = [
   spawn(process.execPath, ['test/mock.js'], { cwd: ROOT, env: { PATH: process.env.PATH, MOCK_PORT: '5097' } }),

@@ -346,10 +346,10 @@ $('back').onclick = (e) => {
 
 // ---- this device
 
-$('startMuted').checked = localStorage.getItem('reelseerr.muted') === '1';
-$('startMuted').onchange = (e) => localStorage.setItem('reelseerr.muted', e.target.checked ? '1' : '0');
+$('startMuted').checked = localStorage.getItem('teaserr.muted') === '1';
+$('startMuted').onchange = (e) => localStorage.setItem('teaserr.muted', e.target.checked ? '1' : '0');
 $('replay-tour').onclick = () => {
-  localStorage.removeItem('reelseerr.toured');
+  localStorage.removeItem('teaserr.toured');
   $('tour-result').textContent = 'The intro will show next time you press Start.';
 };
 
@@ -404,7 +404,7 @@ function askSetupCode() {
     $('settings-title').classList.add('hidden');
     $('back').classList.add('hidden');
     $('save').textContent = 'Save and start ▶';
-    document.title = 'Welcome · Reelseerr';
+    document.title = 'Welcome · Teaserr';
   }
   fill(s);
   if (s.configured) await showAccount();

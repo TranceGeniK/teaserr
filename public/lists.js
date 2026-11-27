@@ -71,7 +71,7 @@ function summary(l, opts) {
 async function renderRows() {
   const box = $('list-rows');
   if (!lists.length) {
-    box.replaceChildren(el('p', { className: 'empty-lists dim', textContent: 'No lists yet. Start one: pick a genre, a decade, a streaming service, and Reelseerr plays its trailers.' }));
+    box.replaceChildren(el('p', { className: 'empty-lists dim', textContent: 'No lists yet. Start one: pick a genre, a decade, a streaming service, and Teaserr plays its trailers.' }));
   } else {
     // Services are per region: each list's names come from the region it was built for.
     const byType = {};

@@ -14,7 +14,7 @@ let fetching = null;
 let exhausted = false;
 let lastAction = null; // { item, action } for undo
 let stallTimer = null;
-let muted = localStorage.getItem('reelseerr.muted') === '1';
+let muted = localStorage.getItem('teaserr.muted') === '1';
 let language = 'en';
 let sections = [{ id: 'foryou', label: 'For you' }];
 let section = 'trending';
@@ -170,7 +170,7 @@ function togglePause() {
 
 function setMuted(m) {
   muted = m;
-  localStorage.setItem('reelseerr.muted', m ? '1' : '0');
+  localStorage.setItem('teaserr.muted', m ? '1' : '0');
   $('mute').textContent = m ? '🔇' : '🔊';
   if (player?.mute) m ? player.mute() : player.unMute();
 }

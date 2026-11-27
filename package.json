@@ -1,5 +1,5 @@
 {
-  "name": "reelseerr",
+  "name": "teaserr",
   "version": "0.2.0",
   "description": "A TikTok-style trailer feed for Seerr: add what you want, skip the rest.",
   "main": "server.js",

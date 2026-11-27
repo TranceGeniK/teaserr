@@ -4,27 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07060d">
-  <title>Settings · Reelseerr</title>
+  <title>Settings · Teaserr</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <style>@view-transition { navigation: auto; }</style><!-- inline: opted in before style.css arrives -->
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="page">
   <header class="topbar">
-    <a class="brand" href="./"><img src="icon.svg" alt="">Reelseerr</a>
+    <a class="brand" href="./"><img src="icon.svg" alt="">Teaserr</a>
     <a id="back" class="pill" href="./">← Back to trailers</a>
   </header>
 
   <main class="settings">
     <div id="welcome" class="hidden">
-      <h1>Welcome to Reelseerr</h1>
+      <h1>Welcome to Teaserr</h1>
       <p class="dim">Connect it to your Seerr server and you're ready to go. You can change all of this later in Settings.</p>
     </div>
     <h1 id="settings-title">Settings</h1>
 
     <form id="unlock" class="group hidden" novalidate>
       <h2>Setup code</h2>
-      <p class="dim">To show it's you setting Reelseerr up, enter the code from its log: the line that starts with "Setup code" (Docker: <code>docker logs reelseerr</code>; Unraid: the container's log).</p>
+      <p class="dim">To show it's you setting Teaserr up, enter the code from its log: the line that starts with "Setup code" (Docker: <code>docker logs teaserr</code>; Unraid: the container's log).</p>
       <div class="row tight">
         <input id="setup-code" type="text" autocomplete="off" spellcheck="false" placeholder="ABCDE-FGHJK" aria-label="Setup code">
         <button type="submit" class="primary">Continue</button>
@@ -42,7 +42,7 @@
             <button type="button" id="find" class="pill" title="Look for Seerr on this machine and the Docker network">Find</button>
           </div>
           <small id="found" role="status"></small>
-          <small>How Reelseerr's server reaches Seerr. Inside Docker, <code>localhost</code> is the container itself: use the host's IP or the Seerr container's name.</small>
+          <small>How Teaserr's server reaches Seerr. Inside Docker, <code>localhost</code> is the container itself: use the host's IP or the Seerr container's name.</small>
         </label>
 
         <p id="connected" class="ok hidden"><span id="connected-msg"></span> <button type="button" id="change" class="pill">Change</button></p>
@@ -55,7 +55,7 @@
             <button type="button" class="method local hidden" data-method="local"><b>@</b> Seerr account</button>
             <button type="button" class="method apikey" data-method="apikey"><b>⚿</b> Use an API key</button>
           </div>
-          <small id="connect-help">Sign in with a Seerr <strong>admin</strong> account: Reelseerr picks up Seerr's API key and forgets your login. No admin account? Ask your admin for the API key.</small>
+          <small id="connect-help">Sign in with a Seerr <strong>admin</strong> account: Teaserr picks up Seerr's API key and forgets your login. No admin account? Ask your admin for the API key.</small>
 
           <div id="cred" class="subform hidden">
             <label class="field">
@@ -75,7 +75,7 @@
             <label class="field">
               <span>API key</span>
               <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false">
-              <small>Seerr › Settings › General › API Key. It stays on the Reelseerr server and is never shown again.</small>
+              <small>Seerr › Settings › General › API Key. It stays on the Teaserr server and is never shown again.</small>
             </label>
             <div class="row">
               <button type="button" id="test" class="pill">Test connection</button>
@@ -172,7 +172,7 @@
 
       <section class="group device-only" id="g-about">
         <h2>About</h2>
-        <p class="dim">Reelseerr <span id="version"></span> · <a href="https://github.com/TranceGeniK/reelseerr" target="_blank" rel="noopener">GitHub</a></p>
+        <p class="dim">Teaserr <span id="version"></span> · <a href="https://github.com/TranceGeniK/teaserr" target="_blank" rel="noopener">GitHub</a></p>
         <p class="dim small">Metadata and trailers from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> through Seerr; streaming availability by <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Not affiliated with Seerr.</p>
       </section>
 

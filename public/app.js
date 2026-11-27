@@ -57,7 +57,7 @@ $('unmute').onclick = liftAutoplayMute;
 
 // Start, or a section card: the tour first on a first visit.
 function startWatching() {
-  if (localStorage.getItem('reelseerr.toured')) return begin();
+  if (localStorage.getItem('teaserr.toured')) return begin();
   tourIdx = 0;
   renderTour();
   $('landing').classList.add('hidden');

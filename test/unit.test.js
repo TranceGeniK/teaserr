@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reelseerr-unit-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teaserr-unit-'));
 process.env.CONFIG_DIR = dir;
 const { writeJsonFile } = require('../lib/config');
 

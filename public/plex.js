@@ -1,13 +1,13 @@
 'use strict';
 // Plex's PIN sign-in, the same one Seerr uses: open Plex in a window and wait
-// for the PIN to get a token. The token goes to Seerr through Reelseerr's server.
+// for the PIN to get a token. The token goes to Seerr through Teaserr's server.
 
 function plexClientId() {
-  let id = localStorage.getItem('reelseerr.plexClientId');
+  let id = localStorage.getItem('teaserr.plexClientId');
   if (!id) {
     // crypto.randomUUID() needs HTTPS; this works on plain http:// too.
     id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('reelseerr.plexClientId', id);
+    localStorage.setItem('teaserr.plexClientId', id);
   }
   return id;
 }
@@ -41,12 +41,12 @@ async function plexToken(btn, report) {
   const popup = openPlexWindow();
   btn.disabled = true;
   report('Waiting for Plex…');
-  const headers = { Accept: 'application/json', 'X-Plex-Product': 'Reelseerr', 'X-Plex-Client-Identifier': plexClientId() };
+  const headers = { Accept: 'application/json', 'X-Plex-Product': 'Teaserr', 'X-Plex-Client-Identifier': plexClientId() };
   try {
     const res = await fetch('https://plex.tv/api/v2/pins?strong=true', { method: 'POST', headers });
     if (!res.ok) throw new Error(`plex.tv answered ${res.status}`);
     const pin = await res.json();
-    const q = new URLSearchParams({ clientID: headers['X-Plex-Client-Identifier'], code: pin.code, 'context[device][product]': 'Reelseerr' });
+    const q = new URLSearchParams({ clientID: headers['X-Plex-Client-Identifier'], code: pin.code, 'context[device][product]': 'Teaserr' });
     popup.location.href = `https://app.plex.tv/auth/#!?${q}`;
     const token = await waitForPin(pin, headers, popup);
     popup.close();

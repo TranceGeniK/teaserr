@@ -49,7 +49,7 @@ function render(item) {
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
   ambilight(item);
   $('info').scrollTop = 0;
-  document.title = `${item.title} · Reelseerr`;
+  document.title = `${item.title} · Teaserr`;
 }
 
 // Photo, name and role; fitOverview() decides whether there's room for the row.
@@ -181,7 +181,7 @@ function showEmpty() {
   el.dataset.kind = failed ? 'error' : 'empty';
   $('empty-title').textContent = failed ? "Can't load trailers" : 'Nothing left for now';
   $('empty-msg').textContent = failed
-    ? "Reelseerr couldn't get trailers from Seerr. It tries again on its own every minute."
+    ? "Teaserr couldn't get trailers from Seerr. It tries again on its own every minute."
     : `You've seen everything in ${label} for now. ${sections.length > 1 ? 'Try another section, or come back later.' : 'Come back later.'}`;
   $('empty-detail').textContent = failed ? feedError : '';
   $('empty-detail').classList.toggle('hidden', !failed);
@@ -192,7 +192,7 @@ function showEmpty() {
   if (!failed && document.activeElement === retry) retry.blur(); // hidden now: Space must not press it
   el.classList.remove('hidden');
   if (failed && wasHidden) retry.focus();
-  document.title = 'Reelseerr';
+  document.title = 'Teaserr';
   setRoute(routeFor(null), false); // a reload here must not replay the title just decided on
   // Check again in a while: Seerr comes back, and new titles show up as lists refresh.
   clearTimeout(emptyTimer);
@@ -258,7 +258,7 @@ function renderTabs() {
 const parked = {};
 
 // The section each person last picked, per device: the next visit starts there.
-const sectionKey = () => `reelseerr.section.${me?.id ?? ''}`;
+const sectionKey = () => `teaserr.section.${me?.id ?? ''}`;
 const lastSection = () => localStorage.getItem(sectionKey());
 
 function switchSection(id) {

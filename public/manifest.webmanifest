@@ -1,6 +1,6 @@
 {
-  "name": "Reelseerr",
-  "short_name": "Reelseerr",
+  "name": "Teaserr",
+  "short_name": "Teaserr",
   "description": "A trailer feed for Seerr: add what you want, skip the rest.",
   "start_url": ".",
   "display": "standalone",

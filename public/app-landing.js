@@ -180,7 +180,7 @@ function renderTour() {
 }
 
 function finishTour() {
-  localStorage.setItem('reelseerr.toured', '1');
+  localStorage.setItem('teaserr.toured', '1');
   begin();
 }
 
@@ -237,7 +237,7 @@ function goLanding() {
     current = null;
   }
   renderLandingNote(); // with that title ready, Start works: no "can't load" alert
-  document.title = 'Reelseerr';
+  document.title = 'Teaserr';
   heroSig = '';
   swapView(() => {
     document.body.classList.add('pre');

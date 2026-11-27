@@ -1,6 +1,6 @@
 'use strict';
 // Sign in with a Seerr account (Plex, Jellyfin/Emby or local), the way Seerr's
-// own login page does. Reelseerr only ever signs in to the Seerr it's connected to.
+// own login page does. Teaserr only ever signs in to the Seerr it's connected to.
 
 let chosen = null; // local or jellyfin, while the form is open
 let server = 'jellyfin';
@@ -75,7 +75,7 @@ $('key-form').onsubmit = (e) => {
   try {
     [me, auth] = await Promise.all([api('api/auth/me'), api('api/auth/methods')]);
   } catch (e) {
-    status(`✗ Couldn't reach Reelseerr (${e.message}): reload the page in a moment.`, 'err');
+    status(`✗ Couldn't reach Teaserr (${e.message}): reload the page in a moment.`, 'err');
     return;
   }
   if (!auth.configured) return location.replace('settings.html?setup=1');

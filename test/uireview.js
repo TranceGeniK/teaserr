@@ -10,7 +10,7 @@ const VP = { desk: [1440, 900, false], tab: [820, 1180, true], port: [390, 844, 
     const p = await ctx.newPage();
     const errs = []; p.on('pageerror', (e) => errs.push(e.message));
     const tap = (sel) => (mob ? p.tap(sel) : p.click(sel));
-    await p.goto('http://localhost:8484/'); await p.evaluate(() => localStorage.removeItem('reelseerr.toured'));
+    await p.goto('http://localhost:8484/'); await p.evaluate(() => localStorage.removeItem('teaserr.toured'));
     await p.reload(); await p.waitForTimeout(3000);
     await p.screenshot({ path: `${out}/${name}-landing.png` });
     await p.screenshot({ path: `${out}/${name}-landing-full.png`, fullPage: true });

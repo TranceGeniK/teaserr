@@ -1,6 +1,6 @@
 <p align="center"><img src="public/icon.png" width="96" alt=""></p>
 
-# Reelseerr
+# Teaserr
 
 A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Trailers play one after another; **Add** requests the title in Seerr, **Skip** makes sure you never see it again.
 
@@ -20,9 +20,9 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 
 ```yaml
 services:
-  reelseerr:
-    image: ghcr.io/trancegenik/reelseerr:latest
-    container_name: reelseerr
+  teaserr:
+    image: ghcr.io/trancegenik/teaserr:latest
+    container_name: teaserr
     restart: unless-stopped
     ports:
       - "8484:8484"
@@ -30,9 +30,9 @@ services:
       - ./config:/config
 ```
 
-Open `http://<host>:8484`. It first asks for the setup code that Reelseerr prints in its log at start (`docker logs reelseerr`, or the container's log on Unraid): until it's connected, that code is what keeps someone else on your network from setting it up first. The setup page then looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
+Open `http://<host>:8484`. It first asks for the setup code that Teaserr prints in its log at start (`docker logs teaserr`, or the container's log on Unraid): until it's connected, that code is what keeps someone else on your network from setting it up first. The setup page then looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
 
-- **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Reelseerr reads Seerr's API key, stores it, and keeps that Seerr session as your sign-in. It never keeps your password or Plex token.
+- **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Teaserr reads Seerr's API key, stores it, and keeps that Seerr session as your sign-in. It never keeps your password or Plex token.
 - **Use an API key** (Seerr → Settings → General), e.g. if you aren't the Seerr admin and yours gave you a key.
 
 After that, pick a section and press **Start watching**. That click matters, because browsers only let videos play with sound after you've interacted with the page.
@@ -42,11 +42,11 @@ After that, pick a section and press **Start watching**. That click matters, bec
 Until it's in Community Applications, add the template by hand from the Unraid terminal:
 
 ```sh
-wget -O /boot/config/plugins/dockerMan/templates-user/my-reelseerr.xml \
-  https://raw.githubusercontent.com/TranceGeniK/reelseerr/main/unraid/reelseerr.xml
+wget -O /boot/config/plugins/dockerMan/templates-user/my-teaserr.xml \
+  https://raw.githubusercontent.com/TranceGeniK/teaserr/main/unraid/teaserr.xml
 ```
 
-Then Docker tab → **Add Container** → pick **reelseerr** under *Template*.
+Then Docker tab → **Add Container** → pick **teaserr** under *Template*.
 
 ## Configuration
 
@@ -67,7 +67,7 @@ Everything can be set from the **Settings** page; it's saved in `/config/setting
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
 
-TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers. It shows for people with Seerr's *Advanced requests*, *Manage requests* or *Admin* permission, as on Seerr's own page (Seerr's API itself doesn't check it, so Reelseerr does).
+TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers. It shows for people with Seerr's *Advanced requests*, *Manage requests* or *Admin* permission, as on Seerr's own page (Seerr's API itself doesn't check it, so Teaserr does).
 
 ## People
 
@@ -75,7 +75,7 @@ Everyone signs in with their own Seerr account (Plex, Jellyfin/Emby or a local S
 
 Only Seerr admins can change the settings. An admin can also sign in with the API key (on the sign-in page, under *Admin*), for instance to fix the connection when no Seerr account can sign in; they're then the key's owner (or `SEERR_USER_ID`).
 
-Seerr ends its sessions after a while (30 days by default): Reelseerr then asks that person to sign in again at their next **Add**. Undo of an **Add** within 10 minutes uses the API key, so it also works once Seerr has approved the request. Changing the Seerr URL signs everyone out and puts the history aside with that address (a Seerr's user ids mean other people on another one); switching back to it brings that history back. Changing the API key signs out the API-key sign-ins.
+Seerr ends its sessions after a while (30 days by default): Teaserr then asks that person to sign in again at their next **Add**. Undo of an **Add** within 10 minutes uses the API key, so it also works once Seerr has approved the request. Changing the Seerr URL signs everyone out and puts the history aside with that address (a Seerr's user ids mean other people on another one); switching back to it brings that history back. Changing the API key signs out the API-key sign-ins.
 
 ## Controls
 
@@ -94,7 +94,7 @@ A trailer that plays to the end without a choice moves on to the next one and ma
 
 ## Security
 
-Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run), setup needs the one-time code from the server's log, so whoever reaches it first can't point it at a Seerr of their own and collect your household's sign-ins. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Reelseerr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Reelseerr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
+Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run), setup needs the one-time code from the server's log, so whoever reaches it first can't point it at a Seerr of their own and collect your household's sign-ins. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Teaserr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Teaserr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 
@@ -106,7 +106,7 @@ Only Seerr 3.x has been tested. Overseerr and Jellyseerr share the same API and 
 
 - Metadata and trailers come from [TMDB](https://www.themoviedb.org) through Seerr. *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - Trailers are played by YouTube's embedded player.
-- Reelseerr is an independent project, not affiliated with Seerr, Overseerr or Jellyseerr.
+- Teaserr is an independent project, not affiliated with Seerr, Overseerr or Jellyseerr.
 - Built with AI assistance (Claude Code).
 
 ## License

@@ -1,5 +1,5 @@
 'use strict';
-// Reelseerr: a trailer feed for Seerr. Zero dependencies, Node >= 20.
+// Teaserr: a trailer feed for Seerr. Zero dependencies, Node >= 20.
 
 const http = require('node:http');
 const { CFG, PORT, SETTINGS, VERSION, configured, log } = require('./lib/config');
@@ -31,7 +31,7 @@ loadSessions();
 server.listen(PORT, () => {
   // Warm up the feeds of the people signed in; the key's owner first, for the history from before.
   if (configured()) keyOwner().catch(() => setTimeout(handOver, 60e3).unref()).finally(() => { for (const s of allSessions()) getViewer(s.uid, s.name); });
-  log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
+  log(`Teaserr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
   logSetupCode();
 });
 
