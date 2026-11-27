@@ -23,6 +23,7 @@ let generation = 0; // bumped on section switch, so stale fetches are ignored
 let emptyTimer = null;
 let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
+let feedFailing = false; // the last fetch came back empty because Seerr failed, not because the section ran dry
 
 // ------------------------------------------------------------ API
 
@@ -41,7 +42,7 @@ function fillQueue() {
   const exclude = [...queue, current?.item].filter(Boolean).map((i) => i.key).concat(heldKey || []).join(',');
   const held = heldKey;
   fetching = api(`api/feed?section=${section}&n=5&exclude=${encodeURIComponent(exclude)}`)
-    .then(({ items }) => {
+    .then(({ items, failing }) => {
       if (held && held === heldKey) {
         // Now that the new section has moved past it, let it come back later.
         heldKey = null;
@@ -54,12 +55,16 @@ function fillQueue() {
       }
       const have = new Set([...queue, current?.item].filter(Boolean).map((i) => i.key));
       const fresh = items.filter((i) => !have.has(i.key));
-      if (!items.length) exhausted = true;
+      feedFailing = Boolean(failing);
+      if (!items.length && !failing) exhausted = true;
       queue.push(...fresh);
       if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
-    .catch((e) => toast(`Couldn't load the feed: ${e.message}`, { error: true }))
+    .catch((e) => {
+      if (gen === generation) feedFailing = true;
+      toast(`Couldn't load the feed: ${e.message}`, { error: true });
+    })
     .finally(() => { if (gen === generation) fetching = null; });
   return fetching;
 }
@@ -272,15 +277,17 @@ async function next() {
   if (!queue.length) {
     player?.stopVideo?.();
     const label = sections.find((s) => s.id === section)?.label || 'this section';
-    $('empty-msg').textContent = `You've seen everything in ${label} for now. Try another section, or come back later.`;
+    $('empty-msg').textContent = feedFailing
+      ? "Seerr isn't answering right now. Trying again in a minute."
+      : `You've seen everything in ${label} for now. Try another section, or come back later.`;
     $('empty').classList.remove('hidden');
-    // Check again in a while: new titles show up as lists refresh.
+    // Check again in a while: new titles show up as lists refresh (sooner after a Seerr error).
     clearTimeout(emptyTimer);
     emptyTimer = setTimeout(() => {
       exhausted = false;
       $('empty').classList.add('hidden');
       next();
-    }, 10 * 60 * 1000);
+    }, feedFailing ? 60 * 1000 : 10 * 60 * 1000);
     return;
   }
   $('empty').classList.add('hidden');
@@ -322,7 +329,11 @@ const parked = {};
 function switchSection(id) {
   if (id === section || !sections.some((s) => s.id === id)) return;
   parked[section] = queue;
-  heldKey = current?.item.key || null;
+  // Switched again before the last fetch came back: nothing is playing, keep
+  // holding the earlier title (its fetch hands it back). Otherwise give it back now.
+  const playing = current?.item.key || null;
+  if (playing && heldKey && heldKey !== playing) api('api/release', { keys: [heldKey] }).catch(() => {});
+  heldKey = playing || heldKey;
   section = id;
   generation += 1;
   queue = parked[id] || [];
@@ -402,6 +413,7 @@ function chosenProfile(mediaType) {
 
 const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
 let decideSeq = 0; // bumped by every decide(): only the latest reply may set lastAction
+let toastedSeq = 0; // newest decide() whose result is on screen
 
 function decide(action) {
   if (!current) return;
@@ -419,9 +431,18 @@ function decide(action) {
     .then(() => {
       const latest = seq === decideSeq;
       if (latest) lastAction = { item, action };
+      // A slow reply (an add) arriving after a later choice was confirmed covers
+      // that toast and its Undo: then Undo must not act on a title no longer shown.
+      if (seq < toastedSeq) lastAction = null;
+      toastedSeq = Math.max(toastedSeq, seq);
       toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: latest, kind: action, label: LABEL[action] });
     })
-    .catch((e) => toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true }));
+    .catch((e) => {
+      // Errors always show; Undo then no longer points at the title in the toast.
+      if (seq < toastedSeq) lastAction = null;
+      toastedSeq = Math.max(toastedSeq, seq);
+      toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true });
+    });
 }
 
 async function undo() {
@@ -528,8 +549,9 @@ document.addEventListener('keyup', (e) => {
 // Clicking the YouTube player moves keyboard focus into its iframe, which
 // would swallow the shortcuts: hand focus back to the page.
 window.addEventListener('blur', () => {
-  liftAutoplayMute();
   setTimeout(() => {
+    // A click into the player counts as a gesture; switching windows doesn't.
+    if (document.activeElement?.tagName === 'IFRAME') liftAutoplayMute();
     if (document.activeElement?.tagName === 'IFRAME') document.activeElement.blur();
     window.focus();
   }, 0);
@@ -557,7 +579,7 @@ window.addEventListener('blur', () => {
 
 // Closing or reloading the page: give back what was queued but never decided.
 window.addEventListener('pagehide', () => {
-  const keys = [...queue, current?.item, ...Object.values(parked).flat()].filter(Boolean).map((i) => i.key);
+  const keys = [...queue, current?.item, ...Object.values(parked).flat()].filter(Boolean).map((i) => i.key).concat(heldKey || []);
   if (keys.length) navigator.sendBeacon('api/release', new Blob([JSON.stringify({ keys })], { type: 'application/json' }));
 });
 

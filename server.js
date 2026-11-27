@@ -199,17 +199,20 @@ function writeStateSync() {
 }
 
 let saveTimer = null;
+let saving = Promise.resolve(); // one write at a time: two writers on the same .tmp would mix their bytes
 function saveState() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try {
-      await fsp.mkdir(CONFIG_DIR, { recursive: true });
-      const tmp = STATE_FILE + '.tmp';
-      await fsp.writeFile(tmp, JSON.stringify(state));
-      await fsp.rename(tmp, STATE_FILE);
-    } catch (e) {
-      log('could not save state:', e.message);
-    }
+  saveTimer = setTimeout(() => {
+    saving = saving.then(async () => {
+      try {
+        await fsp.mkdir(CONFIG_DIR, { recursive: true });
+        const tmp = STATE_FILE + '.tmp';
+        await fsp.writeFile(tmp, JSON.stringify(state));
+        await fsp.rename(tmp, STATE_FILE);
+      } catch (e) {
+        log('could not save state:', e.message);
+      }
+    });
   }, 500);
 }
 
@@ -234,7 +237,7 @@ function isDecided(key) {
 const served = new Map(); // key -> ms
 // Titles handed to a page, by key: where they came from, so a page that
 // releases them unseen (reload, section switch) can put them back.
-const handedOut = new Map(); // key -> { sec, item, gen }
+const handedOut = new Map(); // key -> { sec, item, gen, at }
 const SERVED_TTL = 2 * 3600 * 1000;
 
 // ---------------------------------------------------------------- feed sources
@@ -310,7 +313,13 @@ function makeRecSource() {
       if (!this.seeds) return true; // reset() meanwhile: load again on the next call
       const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
       if (!seeds.length) return false;
-      const lists = await Promise.all(seeds.map((s) => this.fromSeed(s)));
+      const results = await Promise.all(seeds.map((s) => this.fromSeed(s)));
+      if (results.every((l) => l === null)) {
+        // Seerr hiccup on every seed: keep them for the retry instead of using them up.
+        for (const s of seeds) this.usedSeeds.delete(`${s.mediaType}:${s.id}`);
+        throw new Error('could not load recommendations');
+      }
+      const lists = results.map((l) => l || []);
       for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
       return true;
     },
@@ -335,7 +344,7 @@ function makeRecSource() {
         }));
       } catch (e) {
         log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
-        return [];
+        return e.status >= 400 && e.status < 500 ? [] : null; // null: worth retrying
       }
     },
   };
@@ -471,9 +480,11 @@ function fetchRatings(mediaType, id) {
   const p = (mediaType === 'movie'
     ? seerr('GET', `/movie/${id}/ratingscombined`)
     : seerr('GET', `/tv/${id}/ratings`).then((rt) => ({ rt })))
-    .catch(() => ({})) // no ratings yet (unreleased titles) is normal
+    // 404: no ratings yet (unreleased titles), cache it. Other errors: try
+    // again soon (the TTL check below treats `retry` entries as 10 min old max).
+    .catch((e) => ({ ...(e.status === 404 ? {} : { retry: true }) }))
     .then((data) => {
-      ratingsCache.set(k, { t: Date.now(), data });
+      ratingsCache.set(k, { t: data.retry ? Date.now() - DETAILS_TTL + 10 * 60 * 1000 : Date.now(), data });
       if (ratingsCache.size > 3000) ratingsCache.delete(ratingsCache.keys().next().value);
       return data;
     });
@@ -652,15 +663,20 @@ function chain(sec, fn) {
 function topUp(sec) {
   if (!configured() || sec.topping) return;
   sec.topping = true;
-  const gen = feedGeneration;
+  let gen = feedGeneration;
   chain(sec, async () => {
+    gen = feedGeneration; // queued behind another build: settings may have changed before this one starts
     const need = READY_TARGET - sec.ready.length;
     if (need <= 0) return;
     const items = await buildFeed(sec, need, new Set());
     if (gen === feedGeneration) sec.ready.push(...items);
     else for (const it of items) served.delete(it.key); // settings changed meanwhile
   }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
-    .finally(() => { sec.topping = false; });
+    .finally(() => {
+      sec.topping = false;
+      // A reset's warmAll() skipped this section while it was busy: warm it now.
+      if (gen !== feedGeneration) topUp(sec);
+    });
 }
 
 function warmAll() {
@@ -669,24 +685,38 @@ function warmAll() {
 
 let feedGeneration = 0;
 
-async function feed(sec, n, exclude) {
-  // Ready titles first, minus anything decided since they were built.
+// Ready titles, minus anything decided since they were built, or handed out
+// by another section once their reservation ran out.
+function takeReady(sec, n, exclude) {
   const out = [];
   const keep = [];
   for (const it of sec.ready) {
-    if (out.length < n && !exclude.has(it.key) && !isDecided(it.key)) {
+    const h = handedOut.get(it.key);
+    if (isDecided(it.key) || (h && Date.now() - h.at < SERVED_TTL)) continue;
+    if (out.length < n && !exclude.has(it.key)) {
       served.set(it.key, Date.now());
       out.push(it);
-    } else if (!isDecided(it.key)) {
+    } else {
       keep.push(it);
     }
   }
   sec.ready = keep;
+  return out;
+}
+
+async function feed(sec, n, exclude) {
+  const out = takeReady(sec, n, exclude);
   // Only wait for a build when nothing is ready; the page asks again soon.
-  if (!out.length) out.push(...(await chain(sec, () => buildFeed(sec, n, exclude))));
+  // A warm-up build ahead in the chain may have filled the pool meanwhile.
+  if (!out.length) {
+    out.push(...(await chain(sec, () => {
+      const ready = takeReady(sec, n, exclude);
+      return ready.length ? ready : buildFeed(sec, n, exclude);
+    })));
+  }
   for (const it of out) {
     handedOut.delete(it.key);
-    handedOut.set(it.key, { sec, item: it, gen: feedGeneration });
+    handedOut.set(it.key, { sec, item: it, gen: feedGeneration, at: Date.now() });
   }
   while (handedOut.size > 1000) handedOut.delete(handedOut.keys().next().value);
   topUp(sec);
@@ -742,7 +772,10 @@ async function profiles() {
 async function act({ mediaType, tmdbId, action, title, profileId }) {
   const key = `${mediaType}:${tmdbId}`;
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
-  served.delete(key);
+  // Watched without a decision: stays reserved for a while, so another section
+  // doesn't hand the same trailer out again right away.
+  if (action === 'seen') served.set(key, Date.now());
+  else served.delete(key);
   handedOut.delete(key);
 
   if (action === 'add') {
@@ -753,7 +786,9 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
     try {
       const mi = (await seerr('GET', `/${mediaType}/${tmdbId}`)).mediaInfo;
       // Pending/processing too: someone else's request, which deleting the media would take with it.
-      preexisting = Boolean(mi && (mi.externalServiceId != null || mi.externalServiceSlug || !WANTED_STATUS.has(mi.status)));
+      // Same for any earlier request (declined, or from before a deletion): the media row holds it.
+      preexisting = Boolean(mi && (mi.externalServiceId != null || mi.externalServiceSlug || !WANTED_STATUS.has(mi.status)
+        || (Array.isArray(mi.requests) && mi.requests.length > 0)));
     } catch (e) {
       log(`could not check ${key} before requesting:`, e.message);
     }
@@ -811,7 +846,11 @@ async function undo({ mediaType, tmdbId }) {
     } else if (d.requestId) {
       // The title was in Radarr/Sonarr before this request (or we couldn't
       // tell): only take the request back, never its files.
-      await seerr('DELETE', `/request/${d.requestId}`);
+      try {
+        await seerr('DELETE', `/request/${d.requestId}`);
+      } catch (e) {
+        if (e.status !== 404) throw e; // already gone in Seerr: nothing left to undo
+      }
     }
     log(`undid request ${d.requestId} for ${key}`);
   }
@@ -868,7 +907,8 @@ function keyFor(base, typedKey) {
   throw bad('Enter the API key');
 }
 
-const FEED_KEYS = ['seerrUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality', 'region'];
+// seerrPublicUrl too: built titles carry their "Open in Seerr" link.
+const FEED_KEYS = ['seerrUrl', 'seerrPublicUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality', 'region'];
 
 function resetFeeds() {
   feedGeneration += 1;
@@ -1189,7 +1229,10 @@ const server = http.createServer(async (req, res) => {
       const exclude = new Set((url.searchParams.get('exclude') || '').split(',').filter(Boolean));
       const sec = sections.get(url.searchParams.get('section') || 'foryou');
       if (!sec) return send(res, 404, { error: 'unknown section' });
-      return send(res, 200, { items: await feed(sec, n, exclude) });
+      const items = await feed(sec, n, exclude);
+      // Empty because Seerr is failing right now, not because the section ran dry.
+      const failing = !items.length && Object.values(sec.sources).some((s) => s.retryAt > Date.now());
+      return send(res, 200, { items, failing });
     }
     if (url.pathname === '/api/item' && req.method === 'GET') {
       if (!configured()) return send(res, 503, { error: 'not connected to Seerr yet', setup: true });

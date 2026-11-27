@@ -430,6 +430,11 @@ for (const b of document.querySelectorAll('[data-clear]')) {
     $('find').classList.add('hidden');
     showConnected(s.configured ? `✓ Connected to Seerr at ${s.values.seerrUrl}.` : '');
     $('change').classList.add('hidden');
+    if (!s.configured) {
+      // The key's server must come from the environment too, or the key could be sent anywhere.
+      $('connected-msg').textContent = '✗ SEERR_API_KEY is set but SEERR_URL isn\'t: add SEERR_URL to the container\'s settings and restart it.';
+      $('connected').className = 'err';
+    }
   } else if (s.configured && !setup) {
     showConnected(`✓ Connected to Seerr at ${s.values.seerrUrl}.`);
   } else if (!s.values.seerrUrl) {
