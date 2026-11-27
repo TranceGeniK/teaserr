@@ -240,7 +240,8 @@ body.pre #stage { visibility: hidden; }
 
 /* ---------- settings page ---------- */
 
-body.page { overflow: auto; height: auto; min-height: 100%; padding: 20px 20px 0; }
+html.page, html.page body { overflow: auto; height: auto; }
+body.page { min-height: 100%; padding: 20px 20px 0; }
 body.page .topbar { margin-bottom: 8px; }
 body.page .brand { color: var(--fg); text-decoration: none; }
 
