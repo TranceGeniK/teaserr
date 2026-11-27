@@ -128,6 +128,10 @@ class SeerrError extends Error {
   }
 }
 
+// A 4xx says this title can't be had; anything else (5xx, timeout, network,
+// rate limiting) is Seerr having a moment and worth retrying.
+const isBadTitle = (e) => e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+
 async function seerr(method, p, { query, body, base = CFG.seerrUrl, key = CFG.apiKey } = {}) {
   if (!base || !key) throw new SeerrError(503, 'Reelseerr is not connected to Seerr yet');
   const url = new URL(base + '/api/v1' + p);
@@ -261,7 +265,9 @@ function makeListSource(id, reason, p, fixedType) {
     async refill() {
       if (this.page >= Math.min(this.totalPages, MAX_PAGES)) return false;
       this.page += 1;
+      const buf = this.buf;
       const r = await seerr('GET', p, { query: { page: this.page, language: CFG.language } });
+      if (this.buf !== buf) return true; // reset meanwhile (settings changed): drop the old page
       this.totalPages = r.totalPages || this.page;
       for (const it of r.results || []) {
         const mediaType = it.mediaType || fixedType;
@@ -321,21 +327,25 @@ function makeRecSource() {
       if (!this.seeds) return true; // reset() meanwhile: load again on the next call
       const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
       if (!seeds.length) return false;
+      const buf = this.buf;
       const results = await Promise.all(seeds.map((s) => this.fromSeed(s)));
+      if (this.buf !== buf) return true; // reset meanwhile (settings changed): drop the old seeds' results
       // Seerr hiccup on a seed: keep it for a retry instead of using it up, but
       // only a few times (Seerr answers 500 for titles TMDB no longer has).
+      // Every seed failing looks like Seerr being down: allow a longer outage.
+      const outage = results.every((l) => l === null);
       let retrying = false;
       seeds.forEach((s, i) => {
         if (results[i] !== null) return;
         const k = `${s.mediaType}:${s.id}`;
         const fails = (this.seedFails.get(k) || 0) + 1;
         this.seedFails.set(k, fails);
-        if (fails < 3) {
+        if (fails < (outage ? 10 : 3)) {
           this.usedSeeds.delete(k);
           retrying = true;
         }
       });
-      if (retrying && results.every((l) => l === null)) throw new Error('could not load recommendations');
+      if (retrying && outage) throw new Error('could not load recommendations');
       const lists = results.map((l) => l || []);
       for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
       return true;
@@ -361,7 +371,7 @@ function makeRecSource() {
         }));
       } catch (e) {
         log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
-        return e.status >= 400 && e.status < 500 ? [] : null; // null: worth retrying
+        return isBadTitle(e) ? [] : null; // null: worth retrying
       }
     },
   };
@@ -627,7 +637,7 @@ async function buildFeed(sec, n, exclude) {
       batch.push(c);
     }
     if (!batch.length) break;
-    let hiccup = false;
+    let hiccups = 0;
     const items = await Promise.all(
       batch.map(async (c) => {
         try {
@@ -638,11 +648,13 @@ async function buildFeed(sec, n, exclude) {
           return toItem(c, d, videos, await ratings(c.mediaType, c.id, d), region);
         } catch (e) {
           log(`details ${c.mediaType}:${c.id} failed:`, e.message);
-          if (!(e.status >= 400 && e.status < 500)) {
-            // Seerr down, not a bad title: give it back instead of losing it.
-            hiccup = true;
+          if (!isBadTitle(e)) {
+            // Seerr down, not a bad title: give it back instead of losing it,
+            // but only a few times (a title that always fails would come back forever).
+            hiccups += 1;
             served.delete(`${c.mediaType}:${c.id}`);
-            if (gen === feedGeneration) sec.requeue.push(c);
+            c.retries = (c.retries || 0) + 1;
+            if (gen === feedGeneration && c.retries < 3) sec.requeue.push(c);
           }
           return null;
         }
@@ -656,10 +668,11 @@ async function buildFeed(sec, n, exclude) {
       else if (gen === feedGeneration) sec.ready.push(it);
       else served.delete(it.key);
     }
-    if (hiccup) {
-      // Don't burn through the rest of the lists while Seerr is failing.
-      sec.failedAt = Date.now();
-      break;
+    if (hiccups) {
+      sec.failedAt = Date.now(); // requeued titles wait a minute
+      // Every title failing: Seerr is down, don't burn through the rest of the
+      // lists. One slow title alone must not cut the feed short.
+      if (hiccups === batch.length) break;
     }
   }
   return out;
@@ -766,7 +779,7 @@ function release(keys) {
     served.delete(k);
     const h = handedOut.get(k);
     handedOut.delete(k);
-    if (!h || h.gen !== feedGeneration || isDecided(k) || h.sec.ready.some((x) => x.key === k)) continue;
+    if (!h || !h.item || h.gen !== feedGeneration || isDecided(k) || h.sec.ready.some((x) => x.key === k)) continue;
     // Back in this section's ready pool: still reserved, so another section
     // doesn't build and hand out the same title meanwhile.
     served.set(k, Date.now());
@@ -808,6 +821,7 @@ async function profiles() {
 async function act({ mediaType, tmdbId, action, title, profileId }) {
   const key = `${mediaType}:${tmdbId}`;
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
+  if (!['add', 'skip', 'later', 'unplayable', 'seen'].includes(action)) throw new SeerrError(400, 'unknown action');
   // Watched without a decision: stays reserved for a while, so another section
   // doesn't hand the same trailer out again right away.
   // Its hand-out record stays too: takeReady() checks it, not served, for the
@@ -902,8 +916,10 @@ async function undo({ mediaType, tmdbId }) {
     log(`undid request ${d.requestId} for ${key}`);
   }
   delete state.decisions[key];
-  // The page shows it again: keep other sections from handing it out meanwhile.
+  // The page shows it again: keep other sections from handing it out meanwhile
+  // (served for builds; a hand-out record for copies already in ready pools).
   served.set(key, Date.now());
+  if (!handedOut.has(key)) handedOut.set(key, { sec: null, item: null, gen: feedGeneration, at: Date.now() });
   saveState();
   return { ok: true };
 }
