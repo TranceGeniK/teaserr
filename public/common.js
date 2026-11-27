@@ -4,15 +4,24 @@
 const $ = (id) => document.getElementById(id);
 
 // The pages' transition (style.css), for a view swapped within a page. `look` names
-// another one: 'crt' for starting to watch.
+// another one: 'crt' for starting to watch, 'skip'/'add'/'later' for a decision.
+let swapSeq = 0;
 function swapView(change, look = null) {
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
-  const cls = look && `vt-${look}`;
-  if (cls) document.documentElement.classList.add(cls);
-  // Cut short (another transition, the page arriving or leaving): the change still happens.
-  const t = document.startViewTransition(change);
+  const root = document.documentElement;
+  const seq = ++swapSeq;
+  // A swap still running is cut short by this one: start from the old-state names.
+  root.classList.remove('vt-in', ...[...root.classList].filter((c) => c.startsWith('vt-')));
+  if (look) root.classList.add(`vt-${look}`);
+  const t = document.startViewTransition(() => {
+    root.classList.add('vt-in'); // the new state: names may differ from the old one's (style.css)
+    return change();
+  });
+  // Cut short (another swap, the page leaving): the change still happens.
   t.ready.catch(() => {});
-  t.finished.catch(() => {}).finally(() => { if (cls) document.documentElement.classList.remove(cls); });
+  t.finished.catch(() => {}).finally(() => {
+    if (seq === swapSeq) root.classList.remove('vt-in', ...(look ? [`vt-${look}`] : []));
+  });
 }
 
 // To the sign-in page, and back to this page as it is now afterwards.

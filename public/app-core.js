@@ -35,12 +35,13 @@ function warmNext() {
   if (!it || it.key === warmedKey) return;
   warmedKey = it.key;
   const cast = DESKTOP.matches ? (it.cast || []).map((p) => p.photo) : []; // the row is desktop only
-  const urls = [it.poster, it.backdrop, ...(it.providers?.stream || []).map((s) => s.logo), ...cast];
+  const urls = [it.poster, it.backdrop, ambSrc(it), ...(it.providers?.stream || []).map((s) => s.logo), ...cast];
   for (const url of urls.filter(Boolean)) {
     const img = new Image();
     warming.add(img);
-    img.onload = img.onerror = () => warming.delete(img);
     img.src = url;
+    // Decoded too: the decision swap pictures the next details at once.
+    img.decode().catch(() => {}).finally(() => warming.delete(img));
   }
 }
 

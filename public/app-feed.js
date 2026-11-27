@@ -47,6 +47,7 @@ function render(item) {
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
+  ambilight(item);
   $('info').scrollTop = 0;
   document.title = `${item.title} · Reelseerr`;
 }
@@ -67,6 +68,20 @@ function renderCast(item) {
     return li;
   }));
 }
+
+// The title's colors glowing around the player: a small backdrop, heavily blurred,
+// crossfading between two layers. (The video itself is YouTube's: it can't be read.)
+function ambilight(item) {
+  const src = ambSrc(item);
+  const [a, b] = $('amb').children;
+  const [on, off] = a.classList.contains('on') ? [a, b] : [b, a];
+  if (on.dataset.src === (src || '')) return;
+  off.dataset.src = src || '';
+  off.style.backgroundImage = src ? `url("${src}")` : 'none';
+  off.classList.toggle('on', Boolean(src));
+  on.classList.remove('on');
+}
+const ambSrc = (item) => (item.backdrop || item.poster || '').replace(/\/t\/p\/w\d+\//, '/t/p/w300/') || null;
 
 const RATING_ICON = { tmdb: 'TMDB', imdb: 'IMDb', rt: '🍅', rta: '🍿' };
 
@@ -242,8 +257,13 @@ function renderTabs() {
 // Queues of the sections not shown right now: switching back is instant.
 const parked = {};
 
+// The section each person last picked, per device: the next visit starts there.
+const sectionKey = () => `reelseerr.section.${me?.id ?? ''}`;
+const lastSection = () => localStorage.getItem(sectionKey());
+
 function switchSection(id) {
   if (id === section || !sections.some((s) => s.id === id)) return;
+  localStorage.setItem(sectionKey(), id);
   parked[section] = queue;
   // Switched again before the last fetch came back: nothing is playing, keep
   // holding the earlier title (its fetch hands it back). Otherwise give it back now.

@@ -1,5 +1,23 @@
 /* Neon theme: near-black base, thin glowing borders, no rounded corners. */
+@font-face {
+  font-family: "Chakra Petch"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("fonts/chakra-petch-latin-600-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Chakra Petch"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("fonts/chakra-petch-latin-ext-600-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Chakra Petch"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("fonts/chakra-petch-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Chakra Petch"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("fonts/chakra-petch-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
+  --font-text: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --ink-950: #030208;
   --ink-900: #07060d;
   --ink-800: #0f0d1a;
@@ -54,7 +72,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-  font: 15px/1.45 "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.45 var(--font-text);
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
@@ -809,6 +827,8 @@ details summary { cursor: pointer; color: var(--dim); font-size: 13px; margin: 6
 /* ---------- neon accents ---------- */
 
 h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
+/* Display font for titles and headings (Chakra Petch, OFL: fonts/OFL-chakra-petch.txt); Inter stays for text. */
+h1, h2, .brand { font-family: "Chakra Petch", var(--font-text); font-weight: 700; }
 .gradient-text { filter: drop-shadow(0 0 18px rgba(255, 43, 214, 0.45)); }
 
 .primary { color: var(--neon-pink-hi); background: rgba(7, 6, 13, 0.7); border-color: var(--neon-pink); box-shadow: 0 0 10px rgba(255, 43, 214, 0.3), inset 0 0 12px rgba(255, 43, 214, 0.08); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -1117,17 +1137,17 @@ a.card { text-decoration: none; color: inherit; }
 .pv-note { margin: -4px 0 12px; font-size: 13px; color: var(--later); text-wrap: pretty; }
 .block-note { display: block; margin: -6px 0 10px; }
 
-/* Page transitions: the old page sinks back and fades, the new one rises in; the brand
-   icon glides between its places. Starting to watch (landing -> feed) is a CRT switching
+/* Page transitions: the old page sinks back and fades, the new one rises in; the logo
+   glides between the left-hand headers. Starting to watch (landing -> feed) is a CRT switching
    channel instead: the landing squeezes into a neon line that opens into the player.
    Transforms and opacity only, so it stays smooth on big screens. The opt-in is also inline
    in each page's head (see the .html files). */
 @view-transition { navigation: auto; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  /* The icon only: the label sits on either side of it depending on the page. */
-  .topbar .brand img, #landing .brand img, #home-link img { view-transition-name: brand; }
-  body.pre #home-link img, body:not(.pre) #landing .brand img { view-transition-name: none; } /* one at a time */
+  /* The logo (icon + name) glides between the left-hand headers: landing, settings,
+     lists, sign-in. The feed's sits top right with the icon after the name: it just fades. */
+  .topbar .brand, body.pre #landing .brand { view-transition-name: brand; }
   ::view-transition-old(root) { animation: vt-out 0.2s cubic-bezier(0.4, 0, 1, 1) both; }
   ::view-transition-new(root) { animation: vt-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both; }
   ::view-transition-group(brand) { z-index: 1; animation-duration: 0.45s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -1158,3 +1178,63 @@ a.card { text-decoration: none; color: inherit; }
   40%, 52% { background-size: 100% 2px, 100% 70px; }
   80%, 100% { background-size: 0% 2px, 0% 70px; }
 }
+
+/* Decisions: the details leave in the choice's direction with a trail of its color
+   (Skip left/red, Add up/lime, Later down/yellow), quickly, and the next title's come in
+   line by line: poster and title, then ratings and facts, then the text, then the cast.
+   Each line is its own transition (#head is display: contents in a narrow column). */
+html.vt-skip  { --vt-out: translateX(-70px); --vt-in: translateX(40px); --vt-rgb: 255, 59, 92; --vt-trail: 20px 0; }
+html.vt-add   { --vt-out: translateY(-44px); --vt-in: translateY(28px); --vt-rgb: 57, 255, 136; --vt-trail: 0 20px; }
+html.vt-later { --vt-out: translateY(44px); --vt-in: translateY(-28px); --vt-rgb: 255, 225, 77; --vt-trail: 0 -20px; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Different names before and after the swap (swapView sets .vt-in): each old line
+     leaves from where it was, each new one arrives where it belongs, no glide between. */
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #poster { view-transition-name: o-poster; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #reason { view-transition-name: o-reason; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #info h1 { view-transition-name: o-title; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #ratings { view-transition-name: o-ratings; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #providers { view-transition-name: o-prov; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #meta { view-transition-name: o-meta; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #tagline { view-transition-name: o-tag; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #overview { view-transition-name: o-text; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #cast { view-transition-name: o-cast; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #seerr-link { view-transition-name: o-link; view-transition-class: out; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #poster { view-transition-name: n-poster; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #reason { view-transition-name: n-reason; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #info h1 { view-transition-name: n-title; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #ratings { view-transition-name: n-ratings; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #providers { view-transition-name: n-prov; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #meta { view-transition-name: n-meta; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #tagline { view-transition-name: n-tag; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #overview { view-transition-name: n-text; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #cast { view-transition-name: n-cast; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #seerr-link { view-transition-name: n-link; view-transition-class: in; }
+  html:is(.vt-skip, .vt-add, .vt-later)::view-transition-old(root),
+  html:is(.vt-skip, .vt-add, .vt-later)::view-transition-new(root) { animation: none; }
+  ::view-transition-old(*.out) { animation: d-out 0.17s cubic-bezier(0.4, 0, 1, 1) both; }
+  ::view-transition-new(*.in) { animation: d-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both; }
+  ::view-transition-new(n-ratings), ::view-transition-new(n-prov), ::view-transition-new(n-meta) { animation-delay: 0.2s; }
+  ::view-transition-new(n-tag), ::view-transition-new(n-text), ::view-transition-new(n-link) { animation-delay: 0.25s; }
+  ::view-transition-new(n-cast) { animation-delay: 0.3s; }
+}
+@keyframes d-out { to { transform: var(--vt-out); opacity: 0; filter: drop-shadow(var(--vt-trail) 12px rgba(var(--vt-rgb), 0.7)); } }
+@keyframes d-in { from { transform: var(--vt-in); opacity: 0; } }
+
+/* Ambilight: the title's colors glow out around the player, from behind it
+   (nothing may cover the YouTube player). Two layers crossfade between titles. */
+#stage { isolation: isolate; } /* its own layer: the glow sits above the page background */
+#player-wrap { overflow: visible; }
+#amb {
+  position: absolute; inset: -9% -5%; z-index: -1; pointer-events: none;
+  mask-image: radial-gradient(closest-side, #000 70%, transparent); /* a soft halo, no edges */
+}
+#amb i {
+  position: absolute; inset: 0; background: center / cover no-repeat;
+  filter: blur(40px) saturate(2.2) brightness(0.85); opacity: 0; transition: opacity 0.9s ease;
+}
+#amb i.on { opacity: 0.6; }
+@media (pointer: coarse) {
+  #amb { inset: -6% -3%; }
+  #amb i.on { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) { #amb i { transition: none; } }

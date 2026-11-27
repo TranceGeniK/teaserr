@@ -82,7 +82,9 @@ $('btn-start').onclick = startWatching;
     language = cfg.language;
     laterDays = cfg.laterDays || laterDays;
     if (cfg.sections?.length) sections = cfg.sections;
-    section = cfg.defaultSection;
+    // Where this person left off on this device, unless that list is gone.
+    const saved = lastSection();
+    section = sections.some((s) => s.id === saved) ? saved : cfg.defaultSection;
     renderStats(cfg.stats);
   } catch { /* keep defaults */ }
   if (!sections.some((s) => s.id === section)) section = sections[0].id;
