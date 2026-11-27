@@ -224,6 +224,8 @@ function renderTabs() {
       return b;
     }));
   }
+  // Narrow screens scroll the tab row: keep the active tab visible.
+  $('tabs').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // Queues of the sections not shown right now: switching back is instant.
