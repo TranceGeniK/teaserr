@@ -11,9 +11,18 @@ const LANGUAGES = [
   ['uk', 'Українська'], ['he', 'עברית'], ['ar', 'العربية'], ['ja', '日本語'], ['ko', '한국어'], ['zh-CN', '中文'],
 ];
 
+const REGIONS = [
+  ['US', 'United States'], ['CA', 'Canada'], ['GB', 'United Kingdom'], ['IE', 'Ireland'], ['FR', 'France'],
+  ['BE', 'Belgium'], ['CH', 'Switzerland'], ['LU', 'Luxembourg'], ['DE', 'Germany'], ['AT', 'Austria'],
+  ['NL', 'Netherlands'], ['ES', 'Spain'], ['PT', 'Portugal'], ['IT', 'Italy'], ['SE', 'Sweden'], ['NO', 'Norway'],
+  ['DK', 'Denmark'], ['FI', 'Finland'], ['PL', 'Poland'], ['CZ', 'Czechia'], ['GR', 'Greece'], ['TR', 'Turkey'],
+  ['BR', 'Brazil'], ['MX', 'Mexico'], ['AR', 'Argentina'], ['AU', 'Australia'], ['NZ', 'New Zealand'],
+  ['JP', 'Japan'], ['KR', 'South Korea'], ['IN', 'India'], ['ZA', 'South Africa'],
+];
+
 const ENV_NAMES = {
   seerrUrl: 'SEERR_URL', apiKey: 'SEERR_API_KEY', seerrPublicUrl: 'SEERR_PUBLIC_URL', userId: 'SEERR_USER_ID',
-  language: 'LANGUAGE', mediaTypes: 'MEDIA_TYPES', laterDays: 'LATER_DAYS', minQuality: 'MIN_QUALITY', defaultSection: 'DEFAULT_SECTION',
+  language: 'LANGUAGE', region: 'STREAMING_REGION', mediaTypes: 'MEDIA_TYPES', laterDays: 'LATER_DAYS', minQuality: 'MIN_QUALITY', defaultSection: 'DEFAULT_SECTION',
 };
 
 let current = null; // last settings from the server
@@ -64,6 +73,13 @@ function fill(s) {
   $('language').replaceChildren(...langs.map(([c, n]) => option(c, n)));
   $('language').value = v.language;
 
+  const regions = REGIONS.some(([c]) => c === v.region) || !v.region ? REGIONS : [[v.region, v.region], ...REGIONS];
+  $('region').replaceChildren(
+    option('', `Same as Seerr${s.seerrRegion ? ` (${s.seerrRegion})` : ''}`),
+    ...regions.map(([c, n]) => option(c, `${n} (${c})`)),
+  );
+  $('region').value = v.region || '';
+
   for (const cb of $('mediaTypes').querySelectorAll('input')) cb.checked = v.mediaTypes.includes(cb.value);
   $('minQuality').value = String(v.minQuality);
   $('laterDays').value = v.laterDays;
@@ -71,7 +87,7 @@ function fill(s) {
 
   for (const [key, id] of Object.entries({
     seerrUrl: 'seerrUrl', apiKey: 'apiKey', seerrPublicUrl: 'seerrPublicUrl', defaultSection: 'defaultSection',
-    language: 'language', minQuality: 'minQuality', laterDays: 'laterDays', userId: 'userId',
+    language: 'language', region: 'region', minQuality: 'minQuality', laterDays: 'laterDays', userId: 'userId',
   })) if (s.locked.includes(key) && !$(id).disabled) lock(id, key);
   if (s.locked.includes('mediaTypes') && !$('mediaTypes').disabled) {
     $('mediaTypes').disabled = true;
@@ -109,6 +125,7 @@ function collect() {
     seerrPublicUrl: $('seerrPublicUrl').value.trim(),
     defaultSection: $('defaultSection').value,
     language: $('language').value,
+    region: $('region').value,
     mediaTypes: [...$('mediaTypes').querySelectorAll('input:checked')].map((c) => c.value),
     minQuality: Number($('minQuality').value),
     laterDays: Number($('laterDays').value),

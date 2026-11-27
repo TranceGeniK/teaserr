@@ -9,6 +9,7 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 - **Only things you don't have:** titles already available, requested or being processed are left out.
 - **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
 - **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. Served over HTTPS, it can be installed as a home-screen app.
+- **Where to stream:** logos of the subscription and free services carrying each title in your country (JustWatch data via TMDB), linked to the full list.
 - **Ratings at a glance:** TMDB, IMDb and Rotten Tomatoes (Tomatometer and Popcornmeter) scores under each title, from Seerr; each badge links to its page.
 - **Pick the quality profile per title:** Add uses your Radarr/Sonarr default, or any other profile you choose for that one trailer.
 - **Set up in the browser:** a first-run wizard connects it to Seerr. Everything else lives on a Settings page, and a short intro explains the controls the first time.
@@ -56,6 +57,7 @@ Everything can be set from the **Settings** page; it's saved in `/config/setting
 | `DEFAULT_SECTION` | `trending` | Section the landing page starts on: `trending`, `foryou`, `recommended`, `upcoming`, `popular`. |
 | `MEDIA_TYPES` | `movie,tv` | `movie`, `tv` or both. |
 | `LATER_DAYS` | `14` | How long **Later** keeps a title out of the feed. |
+| `STREAMING_REGION` | Seerr's | Country (2 letters, e.g. `FR`) for the "where to stream" logos. |
 | `MIN_QUALITY` | `720` | Lowest trailer resolution (as reported by TMDB) worth showing; `0` keeps everything. |
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |

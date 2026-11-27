@@ -13,6 +13,7 @@ services:
       # SEERR_PUBLIC_URL: https://seerr.example.com  # used for "Open in Seerr" links
       # SEERR_USER_ID: "1"                  # attribute requests to this Seerr user
       # LANGUAGE: en                        # metadata + trailer language (fr, de, es, ...)
+      # STREAMING_REGION: FR                # where-to-stream country (default: Seerr's)
       # DEFAULT_SECTION: trending
       # MEDIA_TYPES: movie,tv
       # LATER_DAYS: "14"

@@ -38,6 +38,11 @@ const SETTINGS = {
   laterDays: ['LATER_DAYS', 14, (v) => { const n = posInt(v, '"Later" duration'); if (n > 365) throw bad('"Later" is at most 365 days'); return n; }],
   minQuality: ['MIN_QUALITY', 720, (v) => { const n = Number(v); if (!QUALITIES.includes(n)) throw bad(`Minimum quality must be one of ${QUALITIES.join(', ')}`); return n; }],
   defaultSection: ['DEFAULT_SECTION', 'trending', (v) => String(v)], // checked against the sections below
+  region: ['STREAMING_REGION', '', (v) => {
+    const r = String(v || '').trim().toUpperCase();
+    if (r && !/^[A-Z]{2}$/.test(r)) throw bad('Streaming region must be a 2-letter country code, like FR or US');
+    return r;
+  }],
 };
 
 function bad(message) {
@@ -454,7 +459,44 @@ async function ratings(mediaType, id, d) {
   return out;
 }
 
-function toItem(c, d, videos, ratingList = []) {
+// ---------------------------------------------------------------- streaming services
+
+// Region for "where to stream": our setting, else Seerr's streaming region.
+let seerrRegion = { t: 0, value: null };
+
+async function streamingRegion() {
+  if (CFG.region) return CFG.region;
+  if (Date.now() - seerrRegion.t < 10 * 60 * 1000 && seerrRegion.value) return seerrRegion.value;
+  try {
+    const m = await seerr('GET', '/settings/main');
+    seerrRegion = { t: Date.now(), value: m.streamingRegion || m.discoverRegion || 'US' };
+  } catch {
+    seerrRegion = { t: Date.now(), value: 'US' }; // key not allowed to read settings
+  }
+  return seerrRegion.value;
+}
+
+// Subscription, free and ad-supported services (TMDB data from JustWatch).
+function providersFor(d, region) {
+  const w = (d.watchProviders || []).find((x) => x.iso_3166_1 === region);
+  if (!w) return null;
+  const seen = new Set();
+  const stream = [];
+  for (const [kind, list] of [['subscription', w.flatrate], ['free', w.free], ['ads', w.ads]]) {
+    for (const p of [...(list || [])].sort((a, b) => (a.displayPriority ?? 99) - (b.displayPriority ?? 99))) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      // Same service under another plan or channel ("Netflix Standard with Ads", "Apple TV Amazon Channel").
+      if (stream.some((x) => p.name.startsWith(`${x.name} `))) continue;
+      stream.push({ id: p.id, name: p.name, kind, logo: p.logoPath ? `https://image.tmdb.org/t/p/w92${p.logoPath}` : null });
+    }
+  }
+  const others = new Set([...(w.rent || []), ...(w.buy || [])].map((p) => p.id).filter((id) => !seen.has(id))).size;
+  if (!stream.length && !others) return null;
+  return { region, link: w.link, stream: stream.slice(0, 6), more: Math.max(0, stream.length - 6), rentBuy: others };
+}
+
+function toItem(c, d, videos, ratingList = [], region = null) {
   const isMovie = c.mediaType === 'movie';
   const date = isMovie ? d.releaseDate : d.firstAirDate;
   return {
@@ -470,6 +512,7 @@ function toItem(c, d, videos, ratingList = []) {
     genres: (d.genres || []).map((g) => g.name),
     rating: d.voteAverage ? Math.round(d.voteAverage * 10) / 10 : null,
     ratings: ratingList,
+    providers: region ? providersFor(d, region) : null,
     runtime: isMovie ? d.runtime : (d.episodeRunTime || [])[0] || null,
     seasons: isMovie ? null : d.numberOfSeasons,
     poster: d.posterPath ? `https://image.tmdb.org/t/p/w342${d.posterPath}` : null,
@@ -492,6 +535,7 @@ function eligible(c) {
 
 async function buildFeed(sec, n, exclude) {
   const out = [];
+  const region = await streamingRegion();
   for (let rounds = 0; out.length < n && rounds < 12; rounds++) {
     const batch = [];
     const seen = new Set();
@@ -512,7 +556,7 @@ async function buildFeed(sec, n, exclude) {
           if (!WANTED_STATUS.has(d.mediaInfo?.status)) return null;
           const videos = pickVideos(d);
           if (!videos.length) return null;
-          return toItem(c, d, videos, await ratings(c.mediaType, c.id, d));
+          return toItem(c, d, videos, await ratings(c.mediaType, c.id, d), region);
         } catch (e) {
           log(`details ${c.mediaType}:${c.id} failed:`, e.message);
           return null;
@@ -536,7 +580,7 @@ async function oneItem(key) {
   const videos = pickVideos(d);
   if (!videos.length) throw new SeerrError(404, 'no trailer for this title');
   served.set(key, Date.now());
-  const item = toItem({ mediaType, id, reason: '' }, d, videos, await ratings(mediaType, id, d));
+  const item = toItem({ mediaType, id, reason: '' }, d, videos, await ratings(mediaType, id, d), await streamingRegion());
   const status = d.mediaInfo?.status;
   item.status = WANTED_STATUS.has(status) ? null : status; // already requested/available
   return item;
@@ -706,6 +750,7 @@ function publicSettings() {
     configured: configured(),
     sections: SECTION_LIST(),
     qualities: QUALITIES,
+    seerrRegion: seerrRegion.value,
     version: VERSION,
   };
 }
@@ -739,10 +784,11 @@ function keyFor(base, typedKey) {
   throw bad('Enter the API key');
 }
 
-const FEED_KEYS = ['seerrUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality'];
+const FEED_KEYS = ['seerrUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality', 'region'];
 
 function resetFeeds() {
   feedGeneration += 1;
+  seerrRegion = { t: 0, value: null };
   profilesCache = { t: 0, data: null };
   for (const sec of sections.values()) {
     maybeResetSection(sec, true);
@@ -879,7 +925,10 @@ const server = http.createServer(async (req, res) => {
         version: VERSION,
       });
     }
-    if (url.pathname === '/api/settings' && req.method === 'GET') return send(res, 200, publicSettings());
+    if (url.pathname === '/api/settings' && req.method === 'GET') {
+      if (configured() && !CFG.region) await streamingRegion(); // so the page can show Seerr's region
+      return send(res, 200, publicSettings());
+    }
     if (url.pathname === '/api/settings' && req.method === 'POST') return send(res, 200, await saveSettings(await readJson(req)));
     if (url.pathname === '/api/settings/test' && req.method === 'POST') {
       const b = await readJson(req);

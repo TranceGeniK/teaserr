@@ -165,6 +165,7 @@ function render(item) {
   $('btn-add').disabled = Boolean(item.status); // already requested or available
   $('reason').textContent = item.status ? (item.status === 5 ? 'Already available' : 'Already requested') : item.reason || '';
   renderRatings(item);
+  renderProviders(item);
   const meta = [];
   if (item.rating && !item.ratings?.some((r) => r.id === 'tmdb')) meta.push(`★ ${item.rating}`);
   meta.push(item.mediaType === 'tv' ? (item.seasons ? `Series · ${item.seasons} season${item.seasons > 1 ? 's' : ''}` : 'Series') : 'Movie');
@@ -199,6 +200,37 @@ function renderRatings(item) {
     a.append(i, v);
     return a;
   }));
+}
+
+function renderProviders(item) {
+  const el = $('providers');
+  const p = item.providers;
+  if (!p || (!p.stream.length && !p.rentBuy)) {
+    el.classList.add('hidden');
+    el.replaceChildren();
+    return;
+  }
+  el.href = p.link;
+  el.title = `Where to watch in ${p.region} (JustWatch via TMDB)`;
+  const label = document.createElement('span');
+  label.className = 'prov-label';
+  label.textContent = p.stream.length ? `Stream · ${p.region}` : `${p.region}`;
+  const logos = p.stream.map((s) => {
+    const i = document.createElement('img');
+    i.src = s.logo;
+    i.alt = s.name;
+    i.title = s.kind === 'subscription' ? s.name : `${s.name} (${s.kind === 'ads' ? 'with ads' : 'free'})`;
+    i.loading = 'lazy';
+    return i;
+  });
+  const extra = [];
+  if (p.more) extra.push(`+${p.more}`);
+  if (p.rentBuy) extra.push(p.stream.length ? `+${p.rentBuy} rent/buy` : `Rent or buy on ${p.rentBuy} service${p.rentBuy > 1 ? 's' : ''}`);
+  const more = document.createElement('span');
+  more.className = 'prov-more';
+  more.textContent = extra.join(' · ');
+  el.replaceChildren(label, ...logos, ...(extra.length ? [more] : []));
+  el.classList.remove('hidden');
 }
 
 async function show(item) {
