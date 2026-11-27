@@ -58,7 +58,7 @@ Everything can be set from the **Settings** page; it's saved in `/config/setting
 | `SEERR_API_KEY` | | Seerr → Settings → General → API Key. |
 | `LANGUAGE` | `en` | Metadata and trailer language (`fr`, `de`, `es`, …). |
 | `SEERR_PUBLIC_URL` | `SEERR_URL` | Seerr address as seen from your browser, for the "Open in Seerr" links. |
-| `SEERR_USER_ID` | API key owner | Attribute requests to this Seerr user and base recommendations on their requests. |
+| `SEERR_USER_ID` | API key owner | Who an admin signed in with the API key is: their requests and history. |
 | `DEFAULT_SECTION` | `trending` | Section the landing page starts on: `trending`, `foryou`, `recommended`, `upcoming`, `popular`. |
 | `MEDIA_TYPES` | `movie,tv` | `movie`, `tv` or both. |
 | `LATER_DAYS` | `14` | How long **Later** keeps a title out of the feed. |
@@ -67,7 +67,15 @@ Everything can be set from the **Settings** page; it's saved in `/config/setting
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
 
-TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers. Choosing a non-default one needs an API key with Seerr's *Advanced requests* permission, which admin keys have. Requests follow Seerr's usual rules: with an admin API key they're auto-approved and sent to Radarr/Sonarr right away.
+TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers; a non-default one needs Seerr's *Advanced requests* permission.
+
+## People
+
+Everyone signs in with their own Seerr account (Plex, Jellyfin/Emby or a local Seerr account, whichever your Seerr allows), once per device. Each person has their own history: what one skips or saves for later still shows for the others. **Add** requests the title as that person, with their Seerr session, so Seerr's usual rules apply: their right to request, their quotas, and auto-approval only if they have it. Recommendations follow each person's own requests. Custom lists are shared by everyone.
+
+Only Seerr admins can change the settings. An admin can also sign in with the API key (on the sign-in page, under *Admin*), for instance to fix the connection when no Seerr account can sign in; they're then the key's owner (or `SEERR_USER_ID`).
+
+Seerr ends its sessions after a while (30 days by default): Reelseerr then asks that person to sign in again at their next **Add**. Undo of an **Add** within 10 minutes uses the API key, so it also works once Seerr has approved the request. Changing the Seerr URL signs everyone out; changing the API key signs out the API-key sign-ins.
 
 ## Controls
 
@@ -86,7 +94,7 @@ A trailer that plays to the end without a choice moves on to the next one and ma
 
 ## Security
 
-Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions and change its settings. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser. Sign-in passwords and Plex tokens pass through the Reelseerr server once, on their way to Seerr, and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
+Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run) the setup page is open to anyone who can reach it: connect it right after starting it. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Reelseerr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Reelseerr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 

@@ -176,6 +176,14 @@ async function perPerson(admin, alice) {
   assert.equal(c[0].as, 2);
   assert.equal(c[0].body.userId, undefined);
 
+  // Seerr itself says no (no right to request): its reason, and the session stays
+  const bob = client();
+  await bob.api('/api/auth/signin', { method: 'local', email: 'bob@mock', password: 'pw' });
+  let r0 = await bob.act('movie:1009', 'add');
+  assert.equal(r0.status, 403);
+  assert.match(r0.data.error, /permission to make movie requests/);
+  assert.equal((await bob.api('/api/auth/me')).data.user.name, 'Bob');
+
   // Her Seerr session expires: the next add asks her to sign in again
   await fetch(`${seerr}/_expire?uid=2`);
   n = (await calls()).length;
@@ -231,8 +239,20 @@ async function main() {
   assert.equal((await alice.api('/api/history/clear', { actions: ['skip'] })).data.cleared, 1);
   assert.equal((await admin.api('/api/stats')).data.skip, 1);
 
+  // A new API key in the config file (as with environment variables) and a
+  // restart: the key's sign-ins stop working, Seerr accounts' don't
+  const keyed = client();
+  await keyed.api('/api/auth/signin', { method: 'apikey', apiKey: 'secret-key' });
+  assert.equal((await keyed.api('/api/stats')).status, 200);
+  await stop(srv);
+  const settingsFile = path.join(cfg, 'settings.json');
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')), apiKey: 'mock-key' }));
+  srv = await startServer();
+  assert.equal((await keyed.api('/api/stats')).status, 401);
+  assert.equal((await admin.api('/api/stats')).status, 200);
+
   // Another Seerr: everyone signs in again
-  n = (await admin.api('/api/settings', { seerrUrl: seerr.replace('127.0.0.1', 'localhost'), apiKey: 'secret-key' })).status;
+  n = (await admin.api('/api/settings', { seerrUrl: seerr.replace('127.0.0.1', 'localhost'), apiKey: 'mock-key' })).status;
   assert.equal(n, 200);
   assert.equal((await admin.api('/api/stats')).status, 401);
   assert.equal((await alice.api('/api/stats')).status, 401);

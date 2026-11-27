@@ -8,6 +8,7 @@ const PREEXISTING = new Set([1005]); // already in Radarr: undo must only take t
 const USERS = {
   1: { id: 1, displayName: 'Admin', email: 'admin@mock', password: 'pw', permissions: 2 },
   2: { id: 2, displayName: 'Alice', email: 'alice@mock', password: 'pw', permissions: 32 },
+  3: { id: 3, displayName: 'Bob', email: 'bob@mock', password: 'pw', permissions: 0 }, // may not request
 };
 const API_KEY = 'mock-key';
 // GET /_expire?uid=2 ends that user's sessions, as Seerr does after 30 days.
@@ -60,6 +61,7 @@ http.createServer((req, res) => {
     }
     if (p === '/request' && req.method === 'POST') {
       if (!who && !asKey) return denied();
+      if (who && !(who.permissions & (2 | 32))) return send(res, 403, { message: 'You do not have permission to make movie requests.' });
       const b = JSON.parse(body);
       return send(res, 201, { id: nextRequest++, media: { id: 7000 + b.mediaId } });
     }

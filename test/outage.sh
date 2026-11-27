@@ -3,11 +3,12 @@
 # Run: test/outage.sh (takes about 2 minutes)
 cd "$(dirname "$0")/.." || exit 1
 S=$(mktemp -d); trap 'rm -rf "$S"' EXIT; mkdir -p $S/outage/cfg
-echo '{"seerrUrl":"http://127.0.0.1:5098","apiKey":"k","minQuality":0,"language":"en"}' > $S/outage/cfg/settings.json
+echo '{"seerrUrl":"http://127.0.0.1:5098","apiKey":"mock-key","minQuality":0,"language":"en"}' > $S/outage/cfg/settings.json
 node test/mock.js & MP=$!
 env -i PATH="$PATH" HOME="$HOME" PORT=18495 CONFIG_DIR=$S/outage/cfg node server.js > $S/outage/srv.log 2>&1 & SP=$!
 until curl -s localhost:18495/healthz >/dev/null; do sleep 0.2; done; sleep 3
-feed() { curl -s "localhost:18495/api/feed?section=$1&n=10"; }
+curl -s -c $S/jar -H 'Content-Type: application/json' -d '{"method":"apikey","apiKey":"mock-key"}' localhost:18495/api/auth/signin >/dev/null
+feed() { curl -s -b $S/jar "localhost:18495/api/feed?section=$1&n=10"; }
 keys() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);for(const i of d.items)console.log(i.key);if(!d.items.length)console.error("  empty, failing="+d.failing)})'; }
 : > $S/outage/got
 echo "-- before outage: trending x1"; feed trending | keys >> $S/outage/got
