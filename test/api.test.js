@@ -251,11 +251,23 @@ async function main() {
   assert.equal((await keyed.api('/api/stats')).status, 401);
   assert.equal((await admin.api('/api/stats')).status, 200);
 
-  // Another Seerr: everyone signs in again
-  n = (await admin.api('/api/settings', { seerrUrl: seerr.replace('127.0.0.1', 'localhost'), apiKey: 'mock-key' })).status;
+  // Another Seerr: everyone signs in again, and its user ids start with no
+  // history (user 2 there isn't our Alice); back on the first one, hers returns
+  await alice.act('movie:1002', 'skip');
+  const aliceBefore = (await alice.api('/api/stats')).data;
+  assert.ok(aliceBefore.skip > 0);
+  const other = seerr.replace('127.0.0.1', 'localhost');
+  n = (await admin.api('/api/settings', { seerrUrl: other, apiKey: 'mock-key' })).status;
   assert.equal(n, 200);
   assert.equal((await admin.api('/api/stats')).status, 401);
   assert.equal((await alice.api('/api/stats')).status, 401);
+  await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
+  assert.deepEqual((await alice.api('/api/stats')).data, { add: 0, skip: 0, later: 0, unplayable: 0 });
+  await alice.act('movie:1001', 'skip');
+  await admin.api('/api/auth/signin', { method: 'local', email: 'admin@mock', password: 'pw' });
+  assert.equal((await admin.api('/api/settings', { seerrUrl: seerr, apiKey: 'mock-key' })).status, 200);
+  await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
+  assert.deepEqual((await alice.api('/api/stats')).data, aliceBefore);
   await stop(srv);
   console.log('api test: all passed');
 }

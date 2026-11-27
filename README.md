@@ -75,7 +75,7 @@ Everyone signs in with their own Seerr account (Plex, Jellyfin/Emby or a local S
 
 Only Seerr admins can change the settings. An admin can also sign in with the API key (on the sign-in page, under *Admin*), for instance to fix the connection when no Seerr account can sign in; they're then the key's owner (or `SEERR_USER_ID`).
 
-Seerr ends its sessions after a while (30 days by default): Reelseerr then asks that person to sign in again at their next **Add**. Undo of an **Add** within 10 minutes uses the API key, so it also works once Seerr has approved the request. Changing the Seerr URL signs everyone out; changing the API key signs out the API-key sign-ins.
+Seerr ends its sessions after a while (30 days by default): Reelseerr then asks that person to sign in again at their next **Add**. Undo of an **Add** within 10 minutes uses the API key, so it also works once Seerr has approved the request. Changing the Seerr URL signs everyone out and puts the history aside with that address (a Seerr's user ids mean other people on another one); switching back to it brings that history back. Changing the API key signs out the API-key sign-ins.
 
 ## Controls
 
