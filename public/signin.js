@@ -70,7 +70,14 @@ $('key-form').onsubmit = (e) => {
 };
 
 (async () => {
-  const [me, auth] = await Promise.all([api('api/auth/me'), api('api/auth/methods')]);
+  let me;
+  let auth;
+  try {
+    [me, auth] = await Promise.all([api('api/auth/me'), api('api/auth/methods')]);
+  } catch (e) {
+    status(`✗ Couldn't reach Reelseerr (${e.message}): reload the page in a moment.`, 'err');
+    return;
+  }
   if (!auth.configured) return location.replace('settings.html?setup=1');
   if (me.user) return goNext();
   server = auth.server || server;
