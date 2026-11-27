@@ -225,7 +225,9 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 #cast a:hover .face { border-color: var(--neon-cyan); box-shadow: var(--glow-cyan); }
-#cast b, #cast span:not(.face) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cast li { min-width: 0; }
+/* Full-width labels with centered text: they line up under the photo whatever their length. */
+#cast b, #cast span:not(.face) { width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cast b { font-size: 12px; font-weight: 700; margin-top: 3px; line-height: 1.25; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 #cast span:not(.face) { font-size: 11px; color: var(--dim); }
 
