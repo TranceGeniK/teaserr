@@ -1116,3 +1116,18 @@ a.card { text-decoration: none; color: inherit; }
 .toggle .only { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--later); }
 .pv-note { margin: -4px 0 12px; font-size: 13px; color: var(--later); text-wrap: pretty; }
 .block-note { display: block; margin: -6px 0 10px; }
+
+/* Page transitions: the old page sinks back and fades, the new one rises in; the brand
+   mark glides between its places. Only opacity and transform, so the GPU keeps it smooth.
+   Browsers without View Transitions just switch pages. */
+@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .topbar .brand, #landing .brand, #home-link { view-transition-name: brand; }
+  body.pre #home-link, body:not(.pre) #landing .brand { view-transition-name: none; } /* one at a time */
+  ::view-transition-old(root) { animation: vt-out 0.2s cubic-bezier(0.4, 0, 1, 1) both; }
+  ::view-transition-new(root) { animation: vt-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both; }
+  ::view-transition-group(brand) { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+}
+@keyframes vt-out { to { opacity: 0; transform: scale(0.985); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(10px) scale(1.005); } }

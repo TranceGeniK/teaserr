@@ -3,6 +3,15 @@
 
 const $ = (id) => document.getElementById(id);
 
+// The pages' channel change (style.css), for a view swapped within a page.
+function swapView(change) {
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  // Cut short (another transition, the page arriving or leaving): the change still happens.
+  const t = document.startViewTransition(change);
+  t.ready.catch(() => {});
+  t.finished.catch(() => {});
+}
+
 // To the sign-in page, and back to this page as it is now afterwards.
 function goSignIn() {
   const here = `./${location.pathname.split('/').pop()}${location.search}${location.hash}`;

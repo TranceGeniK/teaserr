@@ -200,9 +200,12 @@ $('tour-skip').onclick = finishTour;
 async function begin({ route = null } = {}) {
   started = true;
   clearInterval(heroTimer);
-  document.body.classList.remove('pre');
-  $('landing').classList.add('hidden');
-  $('tour').classList.add('hidden');
+  const toFeed = () => {
+    document.body.classList.remove('pre');
+    $('landing').classList.add('hidden');
+    $('tour').classList.add('hidden');
+  };
+  if (route) toFeed(); else swapView(toFeed); // a reload lands straight on the feed: nothing to animate
   hideEmpty();
   setMuted(muted);
   const activated = navigator.userActivation ? navigator.userActivation.hasBeenActive : !route;
@@ -234,12 +237,14 @@ function goLanding() {
     current = null;
   }
   renderLandingNote(); // with that title ready, Start works: no "can't load" alert
-  document.body.classList.add('pre');
-  hideEmpty();
-  $('landing').classList.remove('hidden');
   document.title = 'Reelseerr';
   heroSig = '';
-  renderCards();
-  renderHero();
+  swapView(() => {
+    document.body.classList.add('pre');
+    hideEmpty();
+    $('landing').classList.remove('hidden');
+    renderCards();
+    renderHero();
+  });
   api('api/config').then((c) => renderStats(c.stats)).catch(() => {});
 }
