@@ -23,7 +23,7 @@ let generation = 0; // bumped on section switch, so stale fetches are ignored
 let emptyTimer = null;
 let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
-let feedFailing = false; // the last fetch came back empty because Seerr failed, not because the section ran dry
+let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
 
 // ------------------------------------------------------------ API
 
@@ -55,15 +55,20 @@ function fillQueue() {
       }
       const have = new Set([...queue, current?.item].filter(Boolean).map((i) => i.key));
       const fresh = items.filter((i) => !have.has(i.key));
-      feedFailing = Boolean(failing);
+      // Empty because Seerr is failing right now, not because the section ran dry.
+      feedError = failing ? "Seerr isn't answering right now." : null;
+      renderLandingNote();
       if (!items.length && !failing) exhausted = true;
       queue.push(...fresh);
       if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
     .catch((e) => {
-      if (gen === generation) feedFailing = true;
-      toast(`Couldn't load the feed: ${e.message}`, { error: true });
+      if (gen !== generation) return;
+      feedError = e.message;
+      // With nothing to play, the "can't load" screen (or the landing page's note) says it and stays.
+      if (started && (current || queue.length)) toast(`Couldn't load more trailers: ${e.message}`, { error: true });
+      renderLandingNote();
     })
     .finally(() => { if (gen === generation) fetching = null; });
   return fetching;
@@ -172,7 +177,15 @@ function glitch(el) {
   el.classList.add('glitch');
 }
 
+// Waiting for the feed: placeholder bars in the details column (never over the
+// player) and no live-looking buttons.
+function setLoading(on) {
+  document.body.classList.toggle('loading', on);
+  for (const id of ['btn-skip', 'btn-later', 'btn-add', 'profile']) $(id).disabled = on;
+}
+
 function render(item) {
+  setLoading(false);
   $('title').textContent = item.title;
   glitch($('title').parentElement);
   $('year').textContent = item.year ? `(${item.year})` : '';
@@ -192,7 +205,13 @@ function render(item) {
   ov.textContent = item.overview;
   ov.classList.remove('open');
   // Long descriptions are clamped on desktop: click to read the rest.
-  requestAnimationFrame(() => ov.classList.toggle('clamped', ov.scrollHeight > ov.clientHeight + 2));
+  requestAnimationFrame(() => {
+    const clamped = ov.scrollHeight > ov.clientHeight + 2;
+    ov.classList.toggle('clamped', clamped);
+    // Reachable with Tab only when there's more to read (Enter opens it).
+    if (clamped) ov.tabIndex = 0; else ov.removeAttribute('tabindex');
+    ov.title = clamped ? 'Read more' : '';
+  });
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
@@ -271,27 +290,52 @@ async function next() {
   const seq = ++navSeq;
   clearTimeout(stallTimer);
   current = null;
-  if (!queue.length) await fillQueue();
+  if (!queue.length) {
+    setLoading(true);
+    player?.pauseVideo?.(); // the title just decided on shouldn't play on while we wait
+    await fillQueue();
+  }
   // A section switch, an undo or the landing page took over while we waited.
   if (seq !== navSeq || !started) return;
-  if (!queue.length) {
-    player?.stopVideo?.();
-    const label = sections.find((s) => s.id === section)?.label || 'this section';
-    $('empty-msg').textContent = feedFailing
-      ? "Seerr isn't answering right now. Trying again in a minute."
-      : `You've seen everything in ${label} for now. Try another section, or come back later.`;
-    $('empty').classList.remove('hidden');
-    // Check again in a while: new titles show up as lists refresh (sooner after a Seerr error).
-    clearTimeout(emptyTimer);
-    emptyTimer = setTimeout(() => {
-      exhausted = false;
-      $('empty').classList.add('hidden');
-      next();
-    }, feedFailing ? 60 * 1000 : 10 * 60 * 1000);
-    return;
-  }
+  if (!queue.length) return showEmpty();
   $('empty').classList.add('hidden');
   show(queue.shift());
+}
+
+// Nothing to play: either the section is used up, or the feed can't be loaded.
+// Two different screens, so a Seerr outage doesn't read as "you've seen it all".
+function showEmpty() {
+  player?.stopVideo?.();
+  setLoading(false);
+  const failed = Boolean(feedError);
+  const label = sections.find((s) => s.id === section)?.label || 'this section';
+  const el = $('empty');
+  const wasHidden = el.classList.contains('hidden') || el.dataset.kind !== (failed ? 'error' : 'empty');
+  el.dataset.kind = failed ? 'error' : 'empty';
+  $('empty-title').textContent = failed ? "Can't load trailers" : 'Nothing left for now';
+  $('empty-msg').textContent = failed
+    ? "Reelseerr couldn't get trailers from Seerr. It tries again on its own every minute."
+    : `You've seen everything in ${label} for now. Try another section, or come back later.`;
+  $('empty-detail').textContent = failed ? feedError : '';
+  $('empty-detail').classList.toggle('hidden', !failed);
+  $('empty-tabs').classList.toggle('hidden', failed);
+  const retry = $('empty-retry');
+  retry.classList.toggle('hidden', !failed);
+  retry.textContent = '↻ Try again';
+  el.classList.remove('hidden');
+  if (failed && wasHidden) retry.focus();
+  document.title = 'Reelseerr';
+  // Check again in a while: Seerr comes back, and new titles show up as lists refresh.
+  clearTimeout(emptyTimer);
+  emptyTimer = setTimeout(retryFeed, failed ? 60 * 1000 : 10 * 60 * 1000);
+}
+
+// Keeps the screen up while it checks: next() swaps it for a trailer, or refreshes it.
+function retryFeed() {
+  clearTimeout(emptyTimer);
+  exhausted = false;
+  $('empty-retry').textContent = 'Trying…'; // not disabled: it would drop keyboard focus
+  next();
 }
 
 // ------------------------------------------------------------ sections
@@ -300,11 +344,13 @@ function renderTabs() {
   // Same buttons in the tab bar and in the "nothing left" screen that covers it.
   for (const nav of [$('tabs'), $('empty-tabs')]) {
     const keep = nav.id === 'tabs' ? [$('home-link')] : []; // the logo stays first
-    nav.replaceChildren(...keep, ...sections.map((s, i) => {
+    // "Nothing left" only offers the other sections.
+    const list = nav.id === 'tabs' ? sections : sections.filter((s) => s.id !== section);
+    nav.replaceChildren(...keep, ...list.map((s) => {
       const b = document.createElement('button');
       b.textContent = s.label;
       b.role = 'tab';
-      b.title = `${s.label} (${i + 1})`;
+      b.title = `${s.label} (${sections.indexOf(s) + 1})`;
       b.setAttribute('aria-selected', String(s.id === section));
       b.onclick = () => switchSection(s.id);
       return b;
@@ -340,6 +386,8 @@ function switchSection(id) {
   delete parked[id];
   fetching = null;
   exhausted = false;
+  feedError = null; // the new section gets its own try
+  renderLandingNote();
   clearTimeout(emptyTimer);
   renderTabs();
   renderCards();
@@ -415,6 +463,13 @@ const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
 let decideSeq = 0; // bumped by every decide(): only the latest reply may set lastAction
 let toastedSeq = 0; // newest decide() whose result is on screen
 
+// The last choice stays undoable from the Undo button once its message is gone.
+function setLastAction(a) {
+  lastAction = a;
+  $('undo').disabled = !a;
+  $('undo').title = a ? `Undo "${LABEL[a.action]}" for ${a.item.title} (←)` : 'Nothing to undo';
+}
+
 function decide(action) {
   if (!current) return;
   if (action === 'add' && $('btn-add').disabled) return; // already requested or available (swipes too)
@@ -424,22 +479,22 @@ function decide(action) {
   // Until this one is saved, an undo must not reach back to the previous choice;
   // and a slow reply (an add) must not take Undo over from a later choice.
   const seq = ++decideSeq;
-  lastAction = null;
+  setLastAction(null);
   $('toast-undo').classList.add('hidden');
   next();
   api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
       const latest = seq === decideSeq;
-      if (latest) lastAction = { item, action };
+      if (latest) setLastAction({ item, action });
       // A slow reply (an add) arriving after a later choice was confirmed covers
       // that toast and its Undo: then Undo must not act on a title no longer shown.
-      if (seq < toastedSeq) lastAction = null;
+      if (seq < toastedSeq) setLastAction(null);
       toastedSeq = Math.max(toastedSeq, seq);
       toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: latest, kind: action, label: LABEL[action] });
     })
     .catch((e) => {
       // Errors always show; Undo then no longer points at the title in the toast.
-      if (seq < toastedSeq) lastAction = null;
+      if (seq < toastedSeq) setLastAction(null);
       toastedSeq = Math.max(toastedSeq, seq);
       toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true });
     });
@@ -448,7 +503,7 @@ function decide(action) {
 async function undo() {
   if (!lastAction) return;
   const { item } = lastAction;
-  lastAction = null;
+  setLastAction(null);
   try {
     await api('api/undo', { mediaType: item.mediaType, tmdbId: item.tmdbId });
     toast(item.title, { kind: 'undo', label: 'Back to' });
@@ -468,6 +523,7 @@ async function undo() {
 // ------------------------------------------------------------ toast
 
 let toastTimer = null;
+let toastMs = 4000;
 // kind picks the neon color: add, skip, later, undo, or error.
 function toast(msg, { undo: canUndo = false, error = false, kind = null, label = null } = {}) {
   const el = $('toast');
@@ -485,7 +541,18 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
   el.classList.remove('hidden');
   glitch(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), error ? 6000 : 4000);
+  toastMs = error ? 6000 : 4000;
+  toastTimer = setTimeout(hideToast, toastMs);
+}
+
+const hideToast = () => $('toast').classList.add('hidden');
+// It waits while pointed at or focused, so Undo can be reached without racing it.
+for (const ev of ['pointerenter', 'focusin']) $('toast').addEventListener(ev, () => clearTimeout(toastTimer));
+for (const ev of ['pointerleave', 'focusout']) {
+  $('toast').addEventListener(ev, () => {
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, toastMs);
+  });
 }
 
 // ------------------------------------------------------------ input
@@ -493,13 +560,31 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
 $('btn-skip').onclick = () => decide('skip');
 $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
-$('toast-undo').onclick = undo;
+$('toast-undo').onclick = $('undo').onclick = undo;
+$('empty-retry').onclick = retryFeed;
+// On that screen Space presses the focused button (Try again, a section): there's nothing to pause.
+for (const ev of ['keydown', 'keyup']) {
+  $('empty').addEventListener(ev, (e) => {
+    if (e.key === ' ') e.stopPropagation();
+  });
+}
+$('landing-retry').onclick = async () => {
+  $('landing-retry').disabled = true;
+  exhausted = false;
+  await fillQueue();
+  $('landing-retry').disabled = false;
+  if (!feedError && !started) prefetchSections();
+};
 $('mute').onclick = () => setMuted(!muted);
 $('overview').onclick = (e) => {
   const ov = e.currentTarget;
   if (!ov.classList.contains('clamped') && !ov.classList.contains('open')) return;
   ov.classList.toggle('open');
   ov.classList.toggle('clamped', !ov.classList.contains('open'));
+  ov.title = ov.classList.contains('open') ? 'Show less' : 'Read more';
+};
+$('overview').onkeydown = (e) => {
+  if (e.key === 'Enter') e.currentTarget.click();
 };
 $('section-select').onchange = (e) => {
   switchSection(e.target.value);
@@ -685,6 +770,12 @@ function renderUpNext() {
   }));
 }
 
+// Landing page: say so, and keep saying so, when the feed can't be loaded.
+function renderLandingNote() {
+  $('landing-note').classList.toggle('hidden', !feedError || queue.length > 0); // with trailers ready, Start still works
+  $('landing-note-msg').textContent = feedError || '';
+}
+
 function renderStats(st) {
   if (!st) return;
   const parts = [];
@@ -697,6 +788,7 @@ function renderStats(st) {
 // ------------------------------------------------------------ tour
 
 const touch = matchMedia('(pointer: coarse)').matches;
+if (!touch) $('unmute').textContent = '🔇 Click for sound';
 
 function tourSteps() {
   return [
@@ -714,7 +806,7 @@ function tourSteps() {
     {
       icon: '↶',
       title: 'Changed your mind?',
-      text: 'Hit <b>Undo</b> in the message that pops up after each choice. An add can be undone for 10 minutes.',
+      text: 'Hit <b>Undo</b> in the message that pops up after each choice, or the <b>↶ Undo</b> button afterwards. An add can be undone for 10 minutes.',
       hint: touch ? 'Switch sections with the tabs at the top.' : '← undoes · 1–5 switch sections · M mutes.',
     },
   ];
@@ -785,6 +877,7 @@ async function begin({ route = null } = {}) {
   }
   if (!route) setRoute(routeFor(null), true);
   renderTabs();
+  if (route?.key || !queue.length) setLoading(true);
   if (route?.key) {
     try {
       const it = await api(`api/item?key=${encodeURIComponent(route.key)}`);
@@ -800,6 +893,7 @@ function goLanding() {
   navSeq += 1; // drop a next() still waiting for the feed
   clearTimeout(stallTimer);
   clearTimeout(emptyTimer); // or it would start a trailer behind the landing page
+  setLoading(false);
   player?.stopVideo?.();
   if (current) {
     queue.unshift(current.item); // still undecided: keep it first in line
@@ -808,6 +902,7 @@ function goLanding() {
   document.body.classList.add('pre');
   $('empty').classList.add('hidden');
   $('landing').classList.remove('hidden');
+  document.title = 'Reelseerr';
   heroSig = '';
   renderCards();
   renderHero();
@@ -851,7 +946,7 @@ window.addEventListener('popstate', () => {
   if (!started) begin({ route: r });
 });
 
-$('home').onclick = $('home-link').onclick = (e) => {
+$('home').onclick = $('home-link').onclick = $('empty-home').onclick = (e) => {
   e.preventDefault();
   setRoute('#/', true);
   goLanding();
