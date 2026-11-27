@@ -302,6 +302,7 @@ async function rights(admin, alice) {
   assert.equal((await admin.api('/api/settings', { apiKey: 'secret-key' })).status, 200);
 
   // An API-key sign-in still waiting on Seerr when the key changes: it doesn't come out as the new key's
+  // (the key's owner is already known from earlier sign-ins, so the sign-in's one Seerr call is /user/:id, slowed)
   const late = client();
   await fetch(`${seerr}/_slow?ms=400&what=user`);
   const [lateIn] = await Promise.all([
@@ -456,8 +457,9 @@ async function main() {
   srv = await startServer();
   assert.equal((await keyed.api('/api/stats')).status, 401);
   assert.equal((await admin.api('/api/stats')).status, 200);
-  await sleep(200); // the load-time save
-  assert.ok(!Object.values(JSON.parse(fs.readFileSync(path.join(cfg, 'sessions.json'), 'utf8'))).some((x) => x.via === 'apikey'), 'a configured start keeps another key\'s sign-ins on disk');
+  const hasKeyed = () => Object.values(JSON.parse(fs.readFileSync(path.join(cfg, 'sessions.json'), 'utf8'))).some((x) => x.via === 'apikey');
+  for (const t = Date.now(); hasKeyed() && Date.now() - t < 5000;) await sleep(50); // the load-time save isn't awaited
+  assert.ok(!hasKeyed(), 'a configured start keeps another key\'s sign-ins on disk');
 
   // Another Seerr: everyone signs in again, and its user ids start with no
   // history (user 2 there isn't our Alice); back on the first one, hers returns
