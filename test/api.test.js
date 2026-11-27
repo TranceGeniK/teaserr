@@ -444,6 +444,8 @@ async function main() {
   srv = await startServer();
   assert.equal((await keyed.api('/api/stats')).status, 401);
   assert.equal((await admin.api('/api/stats')).status, 200);
+  await sleep(200); // the load-time save
+  assert.ok(!Object.values(JSON.parse(fs.readFileSync(path.join(cfg, 'sessions.json'), 'utf8'))).some((x) => x.via === 'apikey'), 'a configured start keeps another key\'s sign-ins on disk');
 
   // Another Seerr: everyone signs in again, and its user ids start with no
   // history (user 2 there isn't our Alice); back on the first one, hers returns
