@@ -83,6 +83,11 @@ function fill(s) {
   for (const cb of $('mediaTypes').querySelectorAll('input')) cb.checked = v.mediaTypes.includes(cb.value);
   $('minQuality').value = String(v.minQuality);
   $('laterDays').value = v.laterDays;
+  // Keep the saved user selected even before (or without) the user list, or a
+  // save would send "the API key's owner" and drop it.
+  const uid = $('userId');
+  if (v.userId && ![...uid.options].some((o) => o.value === String(v.userId))) uid.append(option(String(v.userId), `User #${v.userId}`));
+  uid.value = v.userId ? String(v.userId) : '';
   $('version').textContent = s.version;
 
   for (const [key, id] of Object.entries({

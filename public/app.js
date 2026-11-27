@@ -247,6 +247,9 @@ function renderProviders(item) {
 }
 
 async function show(item) {
+  navSeq += 1; // a next() still waiting for the feed must not replace this title
+  clearTimeout(emptyTimer);
+  $('empty').classList.add('hidden');
   current = { item, vi: 0 };
   render(item);
   setRoute(routeFor(item), false);
@@ -255,10 +258,15 @@ async function show(item) {
   if (queue.length < LOW_WATER) fillQueue();
 }
 
+let navSeq = 0; // bumped by every next()/show(), so a stale next() can tell it lost
+
 async function next() {
+  const seq = ++navSeq;
   clearTimeout(stallTimer);
   current = null;
   if (!queue.length) await fillQueue();
+  // A section switch, an undo or the landing page took over while we waited.
+  if (seq !== navSeq || !started) return;
   if (!queue.length) {
     player?.stopVideo?.();
     const label = sections.find((s) => s.id === section)?.label || 'this section';
@@ -394,6 +402,7 @@ const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
 
 function decide(action) {
   if (!current) return;
+  if (action === 'add' && $('btn-add').disabled) return; // already requested or available (swipes too)
   const item = current.item;
   const prof = action === 'add' ? chosenProfile(item.mediaType) : null;
   flash($(`btn-${action}`));
@@ -478,7 +487,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   const map = {
     arrowright: () => decide('skip'), j: () => decide('skip'),
-    arrowup: () => !$('btn-add').disabled && decide('add'), a: () => !$('btn-add').disabled && decide('add'),
+    arrowup: () => decide('add'), a: () => decide('add'),
     arrowdown: () => decide('later'), l: () => decide('later'),
     arrowleft: undo, z: undo, backspace: undo,
     ' ': togglePause, k: togglePause,
@@ -746,7 +755,9 @@ async function begin({ route = null } = {}) {
 
 function goLanding() {
   started = false;
+  navSeq += 1; // drop a next() still waiting for the feed
   clearTimeout(stallTimer);
+  clearTimeout(emptyTimer); // or it would start a trailer behind the landing page
   player?.stopVideo?.();
   if (current) {
     queue.unshift(current.item); // still undecided: keep it first in line

@@ -209,6 +209,9 @@ function isDecided(key) {
 // Titles handed to a client recently but not decided on yet. Keeps two
 // tabs (or a quick reload) from getting the same trailer twice in a row.
 const served = new Map(); // key -> ms
+// Titles handed to a page, by key: where they came from, so a page that
+// releases them unseen (reload, section switch) can put them back.
+const handedOut = new Map(); // key -> { sec, item, gen }
 const SERVED_TTL = 2 * 3600 * 1000;
 
 // ---------------------------------------------------------------- feed sources
@@ -264,8 +267,9 @@ function makeRecSource() {
       }
     },
     addSeed(seed) {
-      this.seeds ||= [];
-      this.seeds.unshift(seed);
+      // Not loaded yet: loadSeeds() will pick the new request up from Seerr.
+      // Creating the list here would make refill() skip the request history.
+      if (this.seeds) this.seeds.unshift(seed);
     },
     reset() {
       this.buf = [];
@@ -353,6 +357,7 @@ function maybeResetSection(sec, force = false) {
   sec.lastReset = Date.now();
   sec.exhausted.clear();
   for (const src of Object.values(sec.sources)) {
+    src.retryAt = 0;
     if (src.reset) src.reset();
     else Object.assign(src, { buf: [], page: 0, totalPages: Infinity });
   }
@@ -376,6 +381,7 @@ async function nextCandidate(sec) {
     const id = sec.pattern[sec.pos++ % sec.pattern.length];
     if (sec.exhausted.has(id) || !sourceAllowed(id)) continue;
     const src = sec.sources[id];
+    if (src.retryAt > Date.now()) continue; // failed a moment ago: don't wait on it again
     let failed = false;
     while (!src.buf.length) {
       let more = false;
@@ -385,6 +391,7 @@ async function nextCandidate(sec) {
         // Seerr hiccup: skip this source for now, but don't write it off.
         log(`source ${id} failed:`, e.message);
         if ('page' in src) src.page = Math.max(0, src.page - 1);
+        src.retryAt = Date.now() + 60 * 1000;
         failed = true;
         break;
       }
@@ -535,6 +542,7 @@ function eligible(c) {
 
 async function buildFeed(sec, n, exclude) {
   const out = [];
+  const gen = feedGeneration;
   const region = await streamingRegion();
   for (let rounds = 0; out.length < n && rounds < 12; rounds++) {
     const batch = [];
@@ -563,7 +571,14 @@ async function buildFeed(sec, n, exclude) {
         }
       }),
     );
-    for (const it of items) if (it && out.length < n) out.push(it);
+    for (const it of items) {
+      if (!it) continue;
+      if (out.length < n) out.push(it);
+      // Built one too many: they're already off the source lists and reserved,
+      // so keep them ready instead of losing them until the section resets.
+      else if (gen === feedGeneration) sec.ready.push(it);
+      else served.delete(it.key);
+    }
   }
   return out;
 }
@@ -634,8 +649,25 @@ async function feed(sec, n, exclude) {
   sec.ready = keep;
   // Only wait for a build when nothing is ready; the page asks again soon.
   if (!out.length) out.push(...(await chain(sec, () => buildFeed(sec, n, exclude))));
+  for (const it of out) {
+    handedOut.delete(it.key);
+    handedOut.set(it.key, { sec, item: it, gen: feedGeneration });
+  }
+  while (handedOut.size > 1000) handedOut.delete(handedOut.keys().next().value);
   topUp(sec);
   return out;
+}
+
+// A page gave titles back without showing them: next in line again for everyone.
+function release(keys) {
+  // Backwards, so unshift() keeps the page's order.
+  for (const k of (Array.isArray(keys) ? keys.map(String) : []).reverse()) {
+    served.delete(k);
+    const h = handedOut.get(k);
+    handedOut.delete(k);
+    if (!h || h.gen !== feedGeneration || isDecided(k) || h.sec.ready.some((x) => x.key === k)) continue;
+    h.sec.ready.unshift(h.item);
+  }
 }
 
 // ---------------------------------------------------------------- actions
@@ -673,8 +705,19 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
   const key = `${mediaType}:${tmdbId}`;
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
   served.delete(key);
+  handedOut.delete(key);
 
   if (action === 'add') {
+    // Was the title already in Radarr/Sonarr (Seerr not synced yet, or files
+    // still there after "deleted")? Then undo must leave it alone. Fresh read,
+    // not the 6 h details cache.
+    let preexisting = true; // can't tell: be careful
+    try {
+      const mi = (await seerr('GET', `/${mediaType}/${tmdbId}`)).mediaInfo;
+      preexisting = Boolean(mi && (mi.externalServiceId != null || mi.externalServiceSlug || mi.status === 5 || mi.status === 4));
+    } catch (e) {
+      log(`could not check ${key} before requesting:`, e.message);
+    }
     const body = { mediaType, mediaId: tmdbId };
     if (mediaType === 'tv') body.seasons = 'all';
     if (CFG.userId) body.userId = CFG.userId;
@@ -692,7 +735,7 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
       }
     }
     const req = await seerr('POST', '/request', { body });
-    state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id };
+    state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id, ownsMedia: !preexisting };
     for (const src of recSources) src.addSeed({ mediaType, id: tmdbId, title });
     log(`requested ${key} ${title || ''} (request ${req?.id}${profileName ? `, profile ${profileName}` : ''})`);
   } else if (['skip', 'later', 'unplayable'].includes(action)) {
@@ -719,7 +762,7 @@ async function undo({ mediaType, tmdbId }) {
     if (Date.now() - d.at > UNDO_ADD_MS) throw new SeerrError(409, 'too late to undo this request, manage it in Seerr');
     // Seerr auto-approves admin requests and hands them to Radarr/Sonarr right
     // away, so deleting the request alone would leave the title there.
-    if (d.mediaId) {
+    if (d.mediaId && d.ownsMedia === true) {
       try {
         await seerr('DELETE', `/media/${d.mediaId}/file`, { query: { is4k: false } });
       } catch (e) {
@@ -727,6 +770,8 @@ async function undo({ mediaType, tmdbId }) {
       }
       await seerr('DELETE', `/media/${d.mediaId}`);
     } else if (d.requestId) {
+      // The title was in Radarr/Sonarr before this request (or we couldn't
+      // tell): only take the request back, never its files.
       await seerr('DELETE', `/request/${d.requestId}`);
     }
     log(`undid request ${d.requestId} for ${key}`);
@@ -797,6 +842,7 @@ function resetFeeds() {
   detailsCache.clear();
   ratingsCache.clear();
   served.clear();
+  handedOut.clear();
   warmAll();
 }
 
@@ -1047,7 +1093,12 @@ async function serveStatic(res, urlPath) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try {
+    url = new URL(req.url, 'http://x');
+  } catch {
+    return send(res, 400, { error: 'bad request' }); // e.g. "GET //": must not crash the server
+  }
   try {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname === '/api/config' && req.method === 'GET') {
@@ -1099,7 +1150,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/release' && req.method === 'POST') {
       // Titles a page had queued but never showed (e.g. after switching section).
       const { keys } = await readJson(req);
-      for (const k of Array.isArray(keys) ? keys : []) served.delete(String(k));
+      release(keys);
       return send(res, 200, { ok: true });
     }
     if (url.pathname === '/api/action' && req.method === 'POST') return send(res, 200, await act(await readJson(req)));
