@@ -71,6 +71,21 @@ async function main() {
   assert.equal(r.data.configured, false);
   assert.equal((await api('/api/feed?section=trending')).status, 503);
 
+  // Signing in: a wrong password and a non-admin are turned away
+  const signin = (email, password) => api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email, password });
+  r = await signin('admin@mock', 'nope');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /rejected/);
+  r = await signin('alice@mock', 'pw');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /only a Seerr admin/);
+  assert.equal((await api('/api/config')).data.configured, false);
+  r = await signin('admin@mock', 'pw');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.signedInAs, 'Admin');
+  assert.equal((await api('/api/config')).data.configured, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).apiKey, 'mock-key');
+
   // Settings save connects it; the key never comes back out
   r = await api('/api/settings', { seerrUrl: seerr, apiKey: 'secret-key', minQuality: 0, language: 'en' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
