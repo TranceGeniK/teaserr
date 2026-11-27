@@ -12,7 +12,7 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 - **Where to stream:** logos of the subscription and free services carrying each title in your country (JustWatch data via TMDB), linked to the full list.
 - **Ratings at a glance:** TMDB, IMDb and Rotten Tomatoes (Tomatometer and Popcornmeter) scores under each title, from Seerr; each badge links to its page.
 - **Pick the quality profile per title:** Add uses your Radarr/Sonarr default, or any other profile you choose for that one trailer.
-- **Set up in the browser:** a first-run wizard connects it to Seerr. Everything else lives on a Settings page, and a short intro explains the controls the first time.
+- **Set up in the browser:** a first-run wizard finds Seerr and connects with a Plex, Jellyfin/Emby or Seerr sign-in, or an API key. Everything else lives on a Settings page, and a short intro explains the controls the first time.
 - **Undo:** for 10 minutes after a misclick on Add, Undo removes the request from Seerr *and* the title from Radarr/Sonarr.
 - **Tiny:** one Node.js process, no dependencies, no database: decisions live in a JSON file.
 
@@ -30,7 +30,12 @@ services:
       - ./config:/config
 ```
 
-Open `http://<host>:8484`: a setup page asks for your Seerr URL and API key (Seerr → Settings → General). After that, pick a section and press **Start watching**. That click matters, because browsers only let videos play with sound after you've interacted with the page.
+Open `http://<host>:8484`. The setup page looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
+
+- **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Reelseerr reads Seerr's API key once, stores it, and signs out. It never keeps your password or Plex token.
+- **Use an API key** (Seerr → Settings → General), e.g. if you aren't the Seerr admin and yours gave you a key.
+
+After that, pick a section and press **Start watching**. That click matters, because browsers only let videos play with sound after you've interacted with the page.
 
 ### Unraid
 
@@ -81,7 +86,7 @@ A trailer that plays to the end without a choice moves on to the next one and ma
 
 ## Security
 
-Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions and change its settings. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
+Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions and change its settings. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser. Sign-in passwords and Plex tokens pass through the Reelseerr server once, on their way to Seerr, and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 

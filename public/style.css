@@ -528,6 +528,34 @@ body.setup .feed-more { display: none; }
   font: inherit; color: var(--fg); background: var(--ink-700);
   border: 1px solid var(--ink-600); border-radius: 0; padding: 9px 12px; width: 100%;
 }
+.settings input[type="text"], .settings input[type="email"] {
+  font: inherit; color: var(--fg); background: var(--ink-700);
+  border: 1px solid var(--ink-600); padding: 9px 12px; width: 100%;
+}
+.row.tight { gap: 8px; margin: 0; }
+.row.tight input { flex: 1; min-width: 0; }
+
+/* Ways to connect to Seerr: one neon tile per method, in the service's color. */
+.methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.method {
+  --c: var(--neon-cyan);
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; text-align: left;
+  font: inherit; font-weight: 700; font-size: 14px; color: var(--fg);
+  background: color-mix(in srgb, var(--c) 8%, var(--ink-900)); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  transition: box-shadow 0.15s, background 0.15s;
+}
+.method b { color: var(--c); font-size: 16px; width: 18px; text-align: center; }
+.method:hover, .method.active { background: color-mix(in srgb, var(--c) 16%, var(--ink-900)); box-shadow: 0 0 0 1px var(--c), 0 0 16px color-mix(in srgb, var(--c) 50%, transparent); }
+.method:disabled { opacity: 0.5; cursor: progress; }
+.method.plex { --c: #e5a00d; }
+.method.jellyfin { --c: #aa5cc3; }
+.method.local { --c: var(--neon-cyan); }
+.method.apikey { --c: var(--ink-500); }
+.subform { margin: 14px 0 0; padding: 14px 14px 4px; border-left: 2px solid var(--neon-cyan); background: rgba(0, 229, 255, 0.04); }
+#connect small strong { color: var(--ink-100); }
+#connected { font-size: 14px; margin: 0 0 14px; }
+#found.ok { color: var(--add-hover); }
+
 .settings input::placeholder { color: var(--ink-400); }
 .settings input:focus, .settings select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px rgba(255, 43, 214, 0.45); }
 .settings input:disabled, .settings select:disabled { opacity: 0.55; }

@@ -26,18 +26,53 @@
         <h2>Seerr connection</h2>
         <label class="field">
           <span>Seerr URL</span>
-          <input id="seerrUrl" type="url" placeholder="http://192.168.1.10:5055" autocomplete="off" spellcheck="false">
+          <div class="row tight">
+            <input id="seerrUrl" type="url" placeholder="http://192.168.1.10:5055" autocomplete="off" spellcheck="false">
+            <button type="button" id="find" class="pill" title="Look for Seerr on this machine and the Docker network">Find</button>
+          </div>
+          <small id="found" role="status"></small>
           <small>How Reelseerr's server reaches Seerr. Inside Docker, <code>localhost</code> is the container itself: use the host's IP or the Seerr container's name.</small>
         </label>
-        <label class="field">
-          <span>API key</span>
-          <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false">
-          <small>Seerr › Settings › General › API Key. It stays on the Reelseerr server and is never shown again.</small>
-        </label>
-        <div class="row">
-          <button type="button" id="test" class="pill">Test connection</button>
+
+        <p id="connected" class="ok hidden"><span id="connected-msg"></span> <button type="button" id="change" class="pill">Change</button></p>
+
+        <div id="connect" class="field">
+          <span id="connect-title">Connect</span>
+          <div id="methods" class="methods">
+            <button type="button" class="method plex hidden" data-method="plex"><b>▶</b> Sign in with Plex</button>
+            <button type="button" class="method jellyfin hidden" data-method="jellyfin"><b>◆</b> Sign in with <span class="srv">Jellyfin</span></button>
+            <button type="button" class="method local hidden" data-method="local"><b>@</b> Seerr account</button>
+            <button type="button" class="method apikey" data-method="apikey"><b>⚿</b> Use an API key</button>
+          </div>
+          <small id="connect-help">Sign in with a Seerr <strong>admin</strong> account: Reelseerr picks up Seerr's API key and forgets your login. No admin account? Ask your admin for the API key.</small>
+
+          <div id="cred" class="subform hidden">
+            <label class="field">
+              <span id="cred-user-label">Email</span>
+              <input id="cred-user" type="text" autocomplete="username" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input id="cred-pass" type="password" autocomplete="current-password">
+            </label>
+            <div class="row">
+              <button type="button" id="cred-go" class="pill">Sign in</button>
+            </div>
+          </div>
+
+          <div id="apikey-box" class="subform hidden">
+            <label class="field">
+              <span>API key</span>
+              <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false">
+              <small>Seerr › Settings › General › API Key. It stays on the Reelseerr server and is never shown again.</small>
+            </label>
+            <div class="row">
+              <button type="button" id="test" class="pill">Test connection</button>
+            </div>
+          </div>
           <span id="test-result" role="status"></span>
         </div>
+
         <details id="advanced-conn">
           <summary>Advanced</summary>
           <label class="field">
