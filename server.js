@@ -410,7 +410,51 @@ function pickVideos(d) {
   return [...new Set(vids.map((v) => v.key))];
 }
 
-function toItem(c, d, videos) {
+// ---------------------------------------------------------------- ratings
+
+// IMDb + Rotten Tomatoes through Seerr (movies get both, series only RT),
+// plus TMDB's own score from the details. Cached like the details.
+const ratingsCache = new Map();
+const RATINGS_WAIT = 4000; // never hold the feed longer than this for ratings
+
+function fetchRatings(mediaType, id) {
+  const k = `${mediaType}:${id}`;
+  const hit = ratingsCache.get(k);
+  if (hit && Date.now() - hit.t < DETAILS_TTL) return Promise.resolve(hit.data);
+  const p = (mediaType === 'movie'
+    ? seerr('GET', `/movie/${id}/ratingscombined`)
+    : seerr('GET', `/tv/${id}/ratings`).then((rt) => ({ rt })))
+    .catch(() => ({})) // no ratings yet (unreleased titles) is normal
+    .then((data) => {
+      ratingsCache.set(k, { t: Date.now(), data });
+      if (ratingsCache.size > 3000) ratingsCache.delete(ratingsCache.keys().next().value);
+      return data;
+    });
+  return p;
+}
+
+async function ratings(mediaType, id, d) {
+  const timeout = new Promise((r) => setTimeout(() => r(null), RATINGS_WAIT));
+  const raw = (await Promise.race([fetchRatings(mediaType, id), timeout])) || {};
+  const out = [];
+  if (d.voteAverage && d.voteCount >= 10) {
+    out.push({ id: 'tmdb', label: 'TMDB', value: `${Math.round(d.voteAverage * 10)}%`, url: `https://www.themoviedb.org/${mediaType}/${id}` });
+  }
+  const imdb = raw.imdb;
+  if (imdb?.criticsScore) {
+    out.push({ id: 'imdb', label: 'IMDb', value: imdb.criticsScore.toFixed(1), votes: imdb.criticsScoreCount || null, url: imdb.url });
+  }
+  const rt = raw.rt;
+  if (rt?.criticsScore != null && rt.criticsRating) {
+    out.push({ id: 'rt', label: 'Tomatometer', value: `${rt.criticsScore}%`, state: rt.criticsRating === 'Rotten' ? 'rotten' : rt.criticsRating === 'Certified Fresh' ? 'certified' : 'fresh', url: rt.url });
+  }
+  if (rt?.audienceScore != null && rt.audienceRating) {
+    out.push({ id: 'rta', label: 'Popcornmeter', value: `${rt.audienceScore}%`, state: rt.audienceRating === 'Spilled' ? 'spilled' : 'upright', url: rt.url });
+  }
+  return out;
+}
+
+function toItem(c, d, videos, ratingList = []) {
   const isMovie = c.mediaType === 'movie';
   const date = isMovie ? d.releaseDate : d.firstAirDate;
   return {
@@ -425,6 +469,7 @@ function toItem(c, d, videos) {
     tagline: d.tagline || '',
     genres: (d.genres || []).map((g) => g.name),
     rating: d.voteAverage ? Math.round(d.voteAverage * 10) / 10 : null,
+    ratings: ratingList,
     runtime: isMovie ? d.runtime : (d.episodeRunTime || [])[0] || null,
     seasons: isMovie ? null : d.numberOfSeasons,
     poster: d.posterPath ? `https://image.tmdb.org/t/p/w342${d.posterPath}` : null,
@@ -466,7 +511,8 @@ async function buildFeed(sec, n, exclude) {
           const d = await details(c.mediaType, c.id);
           if (!WANTED_STATUS.has(d.mediaInfo?.status)) return null;
           const videos = pickVideos(d);
-          return videos.length ? toItem(c, d, videos) : null;
+          if (!videos.length) return null;
+          return toItem(c, d, videos, await ratings(c.mediaType, c.id, d));
         } catch (e) {
           log(`details ${c.mediaType}:${c.id} failed:`, e.message);
           return null;
@@ -686,6 +732,7 @@ function resetFeeds() {
     sec.ready = [];
   }
   detailsCache.clear();
+  ratingsCache.clear();
   served.clear();
   warmAll();
 }

@@ -9,6 +9,7 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 - **Only things you don't have:** titles already available, requested or being processed are left out.
 - **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
 - **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. Served over HTTPS, it can be installed as a home-screen app.
+- **Ratings at a glance:** TMDB, IMDb and Rotten Tomatoes (Tomatometer and Popcornmeter) scores under each title, from Seerr; each badge links to its page.
 - **Pick the quality profile per title:** Add uses your Radarr/Sonarr default, or any other profile you choose for that one trailer.
 - **Set up in the browser:** a first-run wizard connects it to Seerr. Everything else lives on a Settings page, and a short intro explains the controls the first time.
 - **Undo:** for 10 minutes after a misclick on Add, Undo removes the request from Seerr *and* the title from Radarr/Sonarr.

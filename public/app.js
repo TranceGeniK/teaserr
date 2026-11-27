@@ -163,8 +163,9 @@ function render(item) {
   $('title').textContent = item.title;
   $('year').textContent = item.year ? `(${item.year})` : '';
   $('reason').textContent = item.reason || '';
+  renderRatings(item);
   const meta = [];
-  if (item.rating) meta.push(`★ ${item.rating}`);
+  if (item.rating && !item.ratings?.some((r) => r.id === 'tmdb')) meta.push(`★ ${item.rating}`);
   meta.push(item.mediaType === 'tv' ? (item.seasons ? `Series · ${item.seasons} season${item.seasons > 1 ? 's' : ''}` : 'Series') : 'Movie');
   if (item.runtime) meta.push(`${item.runtime} min`);
   if (item.genres.length) meta.push(item.genres.slice(0, 3).join(', '));
@@ -177,6 +178,26 @@ function render(item) {
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
   $('info').scrollTop = 0;
   document.title = `${item.title} · Reelseerr`;
+}
+
+const RATING_ICON = { tmdb: 'TMDB', imdb: 'IMDb', rt: '🍅', rta: '🍿' };
+
+function renderRatings(item) {
+  $('ratings').replaceChildren(...(item.ratings || []).map((r) => {
+    const a = document.createElement('a');
+    a.className = `rating ${r.id}${r.state ? ` ${r.state}` : ''}`;
+    a.href = r.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    const votes = r.votes ? ` · ${r.votes >= 1000 ? `${Math.round(r.votes / 1000)}k` : r.votes} votes` : '';
+    a.title = `${r.label}${r.state ? ` (${r.state})` : ''}${votes}`;
+    const i = document.createElement('b');
+    i.textContent = r.id === 'rt' && r.state === 'rotten' ? '🟢' : r.id === 'rta' && r.state === 'spilled' ? '🥤' : RATING_ICON[r.id];
+    const v = document.createElement('span');
+    v.textContent = r.value;
+    a.append(i, v);
+    return a;
+  }));
 }
 
 async function show(item) {
