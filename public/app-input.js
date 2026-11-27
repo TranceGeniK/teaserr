@@ -31,6 +31,17 @@ $('landing-retry').onclick = async () => {
   if (!feedError && !started) prefetchSections();
 };
 $('mute').onclick = () => setMuted(!muted);
+// Phones: the browser's bars take room the trailer could use. (iPhone Safari can't put a page in full screen: no button.)
+if (document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches) {
+  const fs = $('fullscreen');
+  fs.classList.remove('hidden');
+  fs.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  document.addEventListener('fullscreenchange', () => {
+    fs.title = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+    fs.setAttribute('aria-label', fs.title);
+    fs.classList.toggle('on', Boolean(document.fullscreenElement));
+  });
+}
 $('overview').onclick = (e) => {
   const ov = e.currentTarget;
   if (!ov.classList.contains('clamped') && !ov.classList.contains('open')) return;

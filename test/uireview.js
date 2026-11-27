@@ -12,6 +12,14 @@ const VP = { desk: [1440, 900, false], tab: [820, 1180, true], port: [390, 844, 
     const tap = (sel) => (mob ? p.tap(sel) : p.click(sel));
     await p.goto('http://localhost:8484/'); await p.evaluate(() => localStorage.removeItem('teaserr.toured'));
     await p.reload(); await p.waitForTimeout(3000);
+    // Nothing on the landing may scroll sideways (a too-wide poster row did on phones); the section tabs are meant to.
+    const wide = await p.evaluate(() => {
+      const t = document.querySelector('#upnext .p-title'); // the longest title a row may get
+      if (t) t.textContent = 'The Extraordinarily Long Title of a Film That Never Ends: Part Two';
+      return ['landing'].map((id) => document.getElementById(id)).concat(document.documentElement)
+      .filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.id || el.tagName} scrolls sideways: ${el.clientWidth} -> ${el.scrollWidth}`);
+    });
+    errs.push(...wide);
     await p.screenshot({ path: `${out}/${name}-landing.png` });
     await p.screenshot({ path: `${out}/${name}-landing-full.png`, fullPage: true });
     await tap('#btn-start'); await p.waitForTimeout(600);

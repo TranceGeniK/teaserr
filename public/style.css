@@ -322,6 +322,9 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 }
 .pill:hover { background: var(--ink-700); color: #fff; }
 .pill:disabled { opacity: 0.45; cursor: default; }
+#fullscreen svg { display: block; }
+#fullscreen .fs-out, #fullscreen.on .fs-in { display: none; }
+#fullscreen.on .fs-out { display: inline; } /* corners pointing in: leave */
 .primary {
   border: 1px solid var(--primary); border-radius: 0; padding: 10px 24px; font: inherit; font-weight: 700;
   background: var(--primary); color: #fff; cursor: pointer; transition: background 0.15s, transform 0.1s;
@@ -533,7 +536,7 @@ body.pre #backdrop { display: none; }
   .card { grid-template-rows: auto auto 1fr; }
   .card .card-ico { grid-row: auto; width: 34px; height: 34px; font-size: 17px; }
   .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .posters { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } /* minmax: a long title is cut, not a column widened */
   .tour-card { padding: 26px 18px 14px; }
   .tour-nav .primary { padding: 10px 16px; }
 }
@@ -704,8 +707,8 @@ body.pre #backdrop { display: none; }
   body.compact #actions { grid-template-columns: 1fr; gap: 5px; }
   body.compact .act { flex-direction: row; justify-content: center; gap: 6px; padding: 7px 0; font-size: 11px; }
   body.compact .act .ico { font-size: 15px; }
-  /* Home, Undo, sound, Settings: four equal icon buttons. */
-  body.compact #panel-foot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  /* Home, Undo, sound, (full screen,) Settings: equal icon buttons in a row. */
+  body.compact #panel-foot { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
   body.compact #panel-foot .lbl { display: none; }
   body.compact #unmute { font-size: 10.5px; padding: 5px 4px; }
   body.compact #panel-foot .pill { padding: 3px 0; font-size: 12px; justify-content: center; }
@@ -714,7 +717,8 @@ body.pre #backdrop { display: none; }
   body.tiny .act { font-size: 10px; gap: 4px; }
   /* Too narrow for four in a row: two rows of two, a little shorter. */
   body.tiny #stage { --tap: 32px; }
-  body.tiny #panel-foot { grid-template-columns: 1fr 1fr; }
+  body.tiny #panel-foot { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+  body.tiny #panel-foot:has(#fullscreen:not(.hidden)) { grid-template-columns: repeat(3, 1fr); }
   /* "Tap for sound" needs the room until the first tap: back to one row. */
   body.tiny #unmute:not(.hidden) ~ #panel-foot { grid-template-columns: repeat(4, 1fr); }
 
@@ -1150,6 +1154,10 @@ a.card { text-decoration: none; color: inherit; }
    in each page's head (see the .html files). */
 @view-transition { navigation: auto; }
 ::view-transition { pointer-events: none; } /* clicks during a swap reach the page, not the overlay */
+/* During a swap each line of details is its own layer, drawn above the page: the toast
+   gets one too, above them, or the next title's lines slide in over it. */
+#toast { view-transition-name: toast; }
+::view-transition-group(toast) { z-index: 2; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 @media (prefers-reduced-motion: no-preference) {
   /* The logo (icon + name) glides between the left-hand headers: landing, settings,
@@ -1216,6 +1224,12 @@ html.vt-later { --vt-out: translateY(44px); --vt-in: translateY(-28px); --vt-rgb
   html:is(.vt-skip, .vt-add, .vt-later).vt-in #overview { view-transition-name: n-text; view-transition-class: in; }
   html:is(.vt-skip, .vt-add, .vt-later).vt-in #cast { view-transition-name: n-cast; view-transition-class: in; }
   html:is(.vt-skip, .vt-add, .vt-later).vt-in #seerr-link { view-transition-name: n-link; view-transition-class: in; }
+  /* The lines are nested in #info's own group, which clips them as #info does on the page:
+     a description longer than its box (phones, "Read more") stays inside it, not over the buttons. */
+  html:is(.vt-skip, .vt-add, .vt-later):not(.vt-in) #info { view-transition-name: o-info; }
+  html:is(.vt-skip, .vt-add, .vt-later).vt-in #info { view-transition-name: n-info; }
+  html:is(.vt-skip, .vt-add, .vt-later) #info :is(#poster, #reason, h1, #ratings, #providers, #meta, #tagline, #overview, #cast, #seerr-link) { view-transition-group: nearest; }
+  ::view-transition-group-children(o-info), ::view-transition-group-children(n-info) { overflow: clip; }
   html:is(.vt-skip, .vt-add, .vt-later)::view-transition-old(root),
   html:is(.vt-skip, .vt-add, .vt-later)::view-transition-new(root) { animation: none; }
   ::view-transition-old(*.out) { animation: d-out 0.17s cubic-bezier(0.4, 0, 1, 1) both; }
