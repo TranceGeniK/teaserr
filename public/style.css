@@ -170,6 +170,8 @@ body.loading #info > :not(#loading) { display: none; }
 
 h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 #year { color: var(--dim); font-weight: 400; }
+#head, #head-text { display: contents; }
+#poster { display: none; }
 #meta { color: var(--dim); margin: 0 0 10px; }
 
 /* Where to stream: provider logos, linked to TMDB's watch page. */
@@ -245,6 +247,17 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 .act:disabled { opacity: 0.4; cursor: default; }
 
 #keys, #attribution { color: var(--faint); font-size: 12px; margin: 0; text-align: center; text-wrap: balance; }
+/* Shortcuts: keycaps with SVG arrows, centered on the text next to them. */
+#keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 14px; line-height: 1; }
+#keys span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#keys kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
+  font: 600 10.5px/1 inherit; color: var(--dim); border: 1px solid var(--ink-600); background: var(--ink-900, #0d0b18);
+}
+#keys kbd svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: square; }
+#keys .arr.l svg { transform: rotate(180deg); }
+#keys .arr.u svg { transform: rotate(-90deg); }
+#keys .arr.d svg { transform: rotate(90deg); }
 .hero .lead, .tour-card h2, .tour-card p, #empty h2, #empty p, .group small, .field small { text-wrap: pretty; }
 .hero .lead, .tour-card h2, #empty p { text-wrap: balance; }
 #attribution a { color: inherit; }
@@ -484,46 +497,72 @@ body.pre #backdrop { display: none; }
   .tour-nav .primary { padding: 10px 16px; }
 }
 
-/* Desktop: a roomier side column. */
+/* Desktop: the video as big as the screen allows, the details column beside it
+   taking the width the video leaves, both centered and the same height. */
 @media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px) {
-  :root { --panel-w: clamp(380px, 30vw, 460px); }
-  #stage { gap: 22px 36px; padding: 28px 32px max(28px, env(safe-area-inset-bottom)); }
-  #player-wrap { width: min(100%, calc((100dvh - 56px) * 16 / 9)); }
+  :root {
+    --pad-y: 28px;
+    --gap-x: 36px;
+    --panel-min: clamp(380px, 29vw, 560px);
+    --vid-w: min(calc((100dvh - 2 * var(--pad-y)) * 16 / 9), calc(100vw - 64px - var(--gap-x) - var(--panel-min)));
+    --panel-w: clamp(var(--panel-min), calc(100vw - 64px - var(--gap-x) - var(--vid-w)), 640px);
+    /* Column height: the video's, but the details need about 860px when the video is short. */
+    --col-h: min(calc(100dvh - 2 * var(--pad-y)), max(calc(var(--vid-w) * 9 / 16), 860px));
+    --side: calc((100vw - var(--vid-w) - var(--gap-x) - var(--panel-w)) / 2);
+  }
+  #stage {
+    grid-template-columns: var(--vid-w) var(--panel-w);
+    justify-content: center;
+    gap: clamp(14px, 2.4dvh, 26px) var(--gap-x);
+    padding: max(var(--pad-y), calc((100dvh - var(--col-h)) / 2)) 32px;
+  }
+  #player-wrap { width: 100%; }
   #home-link { margin-bottom: 10px; }
-  #panel { gap: 18px; }
-  /* Fades out at the bottom when there's more to scroll. */
-  #info { padding: 0 6px 18px 0; mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
-  h1 { font-size: 28px; margin: 14px 0 12px; }
-  #ratings { margin: 0 0 12px; }
+  #panel { container: panel / inline-size; justify-content: flex-start; gap: clamp(14px, 2dvh, 22px); }
+  /* Details fill the column; the description takes the room left (app.js). */
+  #info { flex: 1 1 0; overflow: hidden; padding: 0 6px 0 0; }
+  #info:has(#overview.open) { overflow-y: auto; mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); padding-bottom: 18px; }
+  #reason { margin-bottom: 2px; }
+  h1 { font-size: clamp(24px, 5.6cqi, 36px); margin: 10px 0 12px; text-wrap: balance; }
+  #ratings { margin: 0 0 12px; gap: 8px; }
   #providers { margin: 0 0 14px; }
   #meta { margin: 0 0 14px; }
   #tagline { margin: 0 0 10px; }
-  #overview { line-height: 1.6; margin: 0 0 14px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  #overview { line-height: 1.6; margin: 0 0 14px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   #overview.open { display: block; }
-  #overview.clamped { cursor: pointer; mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+  #overview.clamped { cursor: pointer; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.6em), transparent); }
   #overview.clamped:hover { color: #fff; }
   /* Details above, controls below. */
-  #unmute, #profile-row { margin-top: 4px; }
-  #profile-row { border-top: 1px solid var(--ink-700); padding-top: 20px; }
-  #unmute:not(.hidden) + #profile-row { border-top: 0; padding-top: 0; margin-top: 0; }
+  #unmute, #profile-row { margin-top: 0; }
+  #profile-row { border-top: 1px solid var(--ink-700); padding-top: clamp(14px, 2.2dvh, 22px); }
+  #unmute:not(.hidden) + #profile-row { border-top: 0; padding-top: 0; }
   #actions { gap: 12px; }
-  .act { padding: 16px 0; }
-  #keys { line-height: 1.7; }
-  #toast { right: 32px; bottom: max(28px, env(safe-area-inset-bottom)); }
+  .act { padding: clamp(12px, 1.9dvh, 20px) 0; }
+  #toast { right: max(32px, var(--side)); bottom: max(28px, env(safe-area-inset-bottom)); }
+
+  /* A wide column: poster beside the title, bigger text. */
+  @container panel (min-width: 500px) {
+    #head { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 4px; }
+    #head-text { display: block; flex: 1; min-width: 0; }
+    #poster:not([hidden]) {
+      display: block; flex: none; width: clamp(84px, min(24cqi, 13dvh), 150px); aspect-ratio: 2 / 3; object-fit: cover;
+      border: 1px solid var(--ink-600); box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.15), 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+    h1 { margin-top: 8px; }
+    #meta { margin-bottom: 0; }
+    #overview, #tagline { font-size: 16px; }
+    .rating { font-size: 14px; padding: 4px 10px; }
+    #providers img { width: 32px; height: 32px; }
+    .act { font-size: 16px; }
+    .act .ico { font-size: 24px; }
+    #keys { font-size: 12.5px; }
+  }
 }
-@media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 821px) and (max-height: 940px) {
-  #tagline { display: none; }
-  #overview { -webkit-line-clamp: 4; }
-}
-/* Shorter desktop screens (720p, small laptops): keep the description in view. */
 @media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 820px) {
-  #keys, #tagline { display: none; }
-  #panel { gap: 14px; }
-  h1 { font-size: 24px; margin: 8px 0 10px; }
+  #keys { display: none; }
+  h1 { font-size: clamp(22px, 5cqi, 28px); margin: 8px 0 10px; }
   #meta { margin: 0 0 10px; }
-  #overview { -webkit-line-clamp: 3; margin: 0 0 10px; }
-  #profile-row { padding-top: 14px; }
-  .act { padding: 12px 0; }
+  #overview { margin: 0 0 10px; }
 }
 
 #section-select { display: none; }

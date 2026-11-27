@@ -205,13 +205,9 @@ function render(item) {
   ov.textContent = item.overview;
   ov.classList.remove('open');
   // Long descriptions are clamped on desktop: click to read the rest.
-  requestAnimationFrame(() => {
-    const clamped = ov.scrollHeight > ov.clientHeight + 2;
-    ov.classList.toggle('clamped', clamped);
-    // Reachable with Tab only when there's more to read (Enter opens it).
-    if (clamped) ov.tabIndex = 0; else ov.removeAttribute('tabindex');
-    ov.title = clamped ? 'Read more' : '';
-  });
+  requestAnimationFrame(fitOverview);
+  const poster = $('poster');
+  if (item.poster) { poster.src = item.poster; poster.hidden = false; } else { poster.removeAttribute('src'); poster.hidden = true; }
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
@@ -630,6 +626,38 @@ $('section-select').onchange = (e) => {
   switchSection(e.target.value);
   e.target.blur();
 };
+
+// Desktop: the description gets as many lines as the column has room for.
+const DESKTOP = matchMedia('(min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px)');
+function fitOverview() {
+  const ov = $('overview');
+  const info = $('info');
+  if (DESKTOP.matches && !ov.classList.contains('open') && info.clientHeight) {
+    const line = parseFloat(getComputedStyle(ov).lineHeight) || 24;
+    // Room left under the last line of the details (scrollHeight never goes below the box).
+    const box = info.getBoundingClientRect();
+    const end = $('seerr-link').getBoundingClientRect().bottom;
+    const spare = box.top + info.clientHeight - end - 2;
+    const lines = Math.round(ov.offsetHeight / line) + Math.floor(spare / line);
+    ov.style.webkitLineClamp = String(Math.max(2, Math.min(40, lines)));
+  } else if (!DESKTOP.matches) ov.style.webkitLineClamp = '';
+  const clamped = !ov.classList.contains('open') && ov.scrollHeight > ov.clientHeight + 2;
+  ov.classList.toggle('clamped', clamped);
+  // Reachable with Tab only when there's more to read (Enter opens it).
+  if (clamped || ov.classList.contains('open')) ov.tabIndex = 0; else ov.removeAttribute('tabindex');
+  ov.title = ov.classList.contains('open') ? 'Show less' : clamped ? 'Read more' : '';
+}
+let fitQueued = false;
+const queueFit = () => {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => { fitQueued = false; fitOverview(); });
+};
+// Refit when the column or the details above the description change size
+// (poster, logos and web fonts arrive after the text).
+const fitObserver = new ResizeObserver(queueFit);
+for (const id of ['info', 'head', 'tagline']) fitObserver.observe($(id));
+document.fonts?.ready.then(queueFit);
 
 // Full-height video in landscape leaves a narrow column: switch it to a
 // compact layout below ~210px.
