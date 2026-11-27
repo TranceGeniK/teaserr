@@ -75,6 +75,7 @@ $('btn-start').onclick = () => {
       goSignIn();
       return;
     }
+    me = cfg.user;
     $('landing-user').textContent = cfg.user.name;
     language = cfg.language;
     laterDays = cfg.laterDays || laterDays;

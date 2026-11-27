@@ -18,6 +18,6 @@ async function api(path, body) {
     goSignIn();
     return new Promise(() => {}); // the page is going away: callers wait instead of showing an error
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, setup: data.setup });
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, setup: data.setup, setupCode: data.setupCode });
   return data;
 }

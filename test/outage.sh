@@ -18,7 +18,8 @@ echo "-- got so far: $(sort -u $S/outage/got | wc -l)"
 grep -i "failed\|warming" $S/outage/srv.log | head -12; sleep 20; curl -s localhost:5098/_up >/dev/null; echo "-- Seerr UP after ~20s more, waiting 65s for retries"
 sleep 65
 for i in $(seq 1 12); do for sec in trending popular upcoming foryou recommended; do feed $sec | keys >> $S/outage/got 2>/dev/null; done; done
-echo "-- distinct titles served overall: $(sort -u $S/outage/got | wc -l) / 100 (dupes: $(sort $S/outage/got | uniq -d | wc -l))"
-echo "-- missing: $(comm -23 <(for b in 1000:movie 2000:movie 3000:tv 4000:movie 5000:tv; do for i in $(seq 0 19); do echo "${b#*:}:$(( ${b%:*} + i ))"; done; done | sort) <(sort -u $S/outage/got) | tr '\n' ' ')"
+# 99: the mock's movie:1016 is blocklisted in Seerr, never served
+echo "-- distinct titles served overall: $(sort -u $S/outage/got | wc -l) / 99 (dupes: $(sort $S/outage/got | uniq -d | wc -l))"
+echo "-- missing: $(comm -23 <(for b in 1000:movie 2000:movie 3000:tv 4000:movie 5000:tv; do for i in $(seq 0 19); do echo "${b#*:}:$(( ${b%:*} + i ))"; done; done | grep -vx movie:1016 | sort) <(sort -u $S/outage/got) | tr '\n' ' ')"
 grep -c "failed" $S/outage/srv.log
 kill $SP $MP

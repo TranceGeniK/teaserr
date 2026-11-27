@@ -10,7 +10,7 @@
   <Project>https://github.com/TranceGeniK/reelseerr</Project>
   <Overview>A TikTok-style trailer feed for Seerr. Trailers play one after another, picked from trending, popular, upcoming and "because you requested..." recommendations. Hit Add to request the title in Seerr, or Skip to never see it again. Works with a keyboard on desktop and with swipes on a phone.&#xD;
 &#xD;
-Requires a running Seerr instance. Open the web page after installing to connect it (Seerr URL + API key); every setting can also be given as a variable, which then locks it in the UI. Reelseerr has no login of its own: anyone who can reach it can request titles, so keep it on your LAN or behind an authenticating reverse proxy.</Overview>
+Requires a running Seerr instance. Open the web page after installing, enter the setup code from the container's log, and connect it by signing in with a Seerr admin account (or with the Seerr URL and API key); every setting can also be given as a variable, which then locks it in the UI. Everyone then signs in with their own Seerr account: their own history, and requests made in their name with their Seerr permissions. Use HTTPS (a reverse proxy) if you open it beyond your LAN.</Overview>
   <Category>MediaApp:Video MediaServer:Other</Category>
   <WebUI>http://[IP]:[PORT:8484]/</WebUI>
   <Icon>https://raw.githubusercontent.com/TranceGeniK/reelseerr/main/public/icon.png</Icon>

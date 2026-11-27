@@ -22,6 +22,7 @@ let laterDays = 14;
 let generation = 0; // bumped on section switch, so stale fetches are ignored
 let emptyTimer = null;
 let profileInfo = { movie: null, tv: null }; // from api/profiles
+let me = null; // the signed-in person: { id, name, admin }
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
 let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
 

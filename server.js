@@ -8,6 +8,7 @@ const { handle } = require('./lib/routes');
 const { allSessions, loadSessions } = require('./lib/sessions');
 const { getViewer, keyOwner } = require('./lib/viewers');
 const { flushState, loadState, useSeerr } = require('./lib/state');
+const { logSetupCode } = require('./lib/setup-code');
 
 // Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
 // An unknown saved value would otherwise make every later save fail.
@@ -31,6 +32,7 @@ server.listen(PORT, () => {
   // Warm up the feeds of the people signed in; the key's owner first, for the history from before.
   if (configured()) keyOwner().catch(() => setTimeout(handOver, 60e3).unref()).finally(() => { for (const s of allSessions()) getViewer(s.uid, s.name); });
   log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
+  logSetupCode();
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

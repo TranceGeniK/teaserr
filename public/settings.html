@@ -21,6 +21,16 @@
     </div>
     <h1 id="settings-title">Settings</h1>
 
+    <form id="unlock" class="group hidden" novalidate>
+      <h2>Setup code</h2>
+      <p class="dim">To show it's you setting Reelseerr up, enter the code from its log: the line that starts with "Setup code" (Docker: <code>docker logs reelseerr</code>; Unraid: the container's log).</p>
+      <div class="row tight">
+        <input id="setup-code" type="text" autocomplete="off" spellcheck="false" placeholder="ABCDE-FGHJK" aria-label="Setup code">
+        <button type="submit" class="primary">Continue</button>
+      </div>
+      <span id="unlock-result" role="status"></span>
+    </form>
+
     <form id="form" novalidate>
       <section class="group" id="g-connection">
         <h2>Seerr connection</h2>

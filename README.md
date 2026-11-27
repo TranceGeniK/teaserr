@@ -30,9 +30,9 @@ services:
       - ./config:/config
 ```
 
-Open `http://<host>:8484`. The setup page looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
+Open `http://<host>:8484`. It first asks for the setup code that Reelseerr prints in its log at start (`docker logs reelseerr`, or the container's log on Unraid): until it's connected, that code is what keeps someone else on your network from setting it up first. The setup page then looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
 
-- **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Reelseerr reads Seerr's API key once, stores it, and signs out. It never keeps your password or Plex token.
+- **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Reelseerr reads Seerr's API key, stores it, and keeps that Seerr session as your sign-in. It never keeps your password or Plex token.
 - **Use an API key** (Seerr → Settings → General), e.g. if you aren't the Seerr admin and yours gave you a key.
 
 After that, pick a section and press **Start watching**. That click matters, because browsers only let videos play with sound after you've interacted with the page.
@@ -67,11 +67,11 @@ Everything can be set from the **Settings** page; it's saved in `/config/setting
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
 
-TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers; a non-default one needs Seerr's *Advanced requests* permission.
+TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers. It shows for people with Seerr's *Advanced requests*, *Manage requests* or *Admin* permission, as on Seerr's own page (Seerr's API itself doesn't check it, so Reelseerr does).
 
 ## People
 
-Everyone signs in with their own Seerr account (Plex, Jellyfin/Emby or a local Seerr account, whichever your Seerr allows), once per device. Each person has their own history: what one skips or saves for later still shows for the others. **Add** requests the title as that person, with their Seerr session, so Seerr's usual rules apply: their right to request, their quotas, and auto-approval only if they have it. Recommendations follow each person's own requests. Custom lists are shared by everyone.
+Everyone signs in with their own Seerr account (Plex, Jellyfin/Emby or a local Seerr account, whichever your Seerr allows), once per device. Each person has their own history: what one skips or saves for later still shows for the others. **Add** requests the title as that person, with their Seerr session, so Seerr's usual rules apply: their right to request, their quotas, and auto-approval only if they have it. Recommendations follow each person's own requests. Custom lists are everyone's sections: Seerr admins build and edit them, everyone watches them.
 
 Only Seerr admins can change the settings. An admin can also sign in with the API key (on the sign-in page, under *Admin*), for instance to fix the connection when no Seerr account can sign in; they're then the key's owner (or `SEERR_USER_ID`).
 
@@ -94,7 +94,7 @@ A trailer that plays to the end without a choice moves on to the next one and ma
 
 ## Security
 
-Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run) the setup page is open to anyone who can reach it: connect it right after starting it. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Reelseerr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Reelseerr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
+Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run), setup needs the one-time code from the server's log, so whoever reaches it first can't point it at a Seerr of their own and collect your household's sign-ins. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Reelseerr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Reelseerr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 

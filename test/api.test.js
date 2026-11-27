@@ -72,10 +72,21 @@ const calls = async () => (await fetch(`${seerr}/_calls`)).json();
 const callsSince = async (n) => (await calls()).slice(n);
 const said = (list) => list.map((x) => `${x.method} ${x.path}`);
 
-async function setup(admin, alice) {
+async function setup(admin, alice, srv) {
   let r = await admin.api('/api/config');
   assert.equal(r.data.configured, false);
   assert.equal((await admin.api('/api/feed?section=trending')).status, 503);
+
+  // Until it's connected, setup needs the one-time code from the server's log
+  r = await admin.api('/api/settings');
+  assert.equal(r.status, 401);
+  assert.equal(r.data.setupCode, true);
+  assert.equal(r.data.signin, undefined);
+  assert.equal((await admin.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email: 'admin@mock', password: 'pw' })).status, 401);
+  assert.equal((await admin.api('/api/setup/unlock', { code: 'WRONG-CODE' })).status, 403);
+  const code = /setup code: (\S+)/i.exec(srv.log)?.[1];
+  assert.ok(code, 'the setup code is in the log');
+  for (const c of [admin, alice]) assert.equal((await c.api('/api/setup/unlock', { code })).status, 200);
 
   // Connecting: a wrong password and a non-admin are turned away
   const signin = (c, email, password) => c.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email, password });
@@ -123,7 +134,8 @@ async function gate(admin, alice) {
   assert.deepEqual(r.data.user, { id: 1, name: 'Admin', admin: true });
 
   // Admin only
-  for (const [p, body] of [['/api/settings', { language: 'fr' }], ['/api/settings/test', {}], ['/api/setup/signin', {}]]) {
+  const lists = [['/api/lists', { list: { name: 'x' } }], ['/api/lists/delete', { id: 'x' }], ['/api/lists/preview', { list: {} }]];
+  for (const [p, body] of [['/api/settings', { language: 'fr' }], ['/api/settings/test', {}], ['/api/setup/signin', {}], ...lists]) {
     assert.equal((await alice.api(p, body)).status, 403, p);
   }
   assert.equal((await alice.api('/api/seerr/users')).status, 403);
@@ -159,6 +171,69 @@ async function addUndo(admin) {
   n = (await calls()).length;
   await admin.act('tv:3002', 'add');
   assert.deepEqual((await callsSince(n))[0].body, { mediaType: 'tv', mediaId: 3002, seasons: 'all' });
+
+  // Someone else requested it too before the undo: only this request goes, not their files
+  assert.equal((await admin.act('movie:1012', 'add')).status, 200);
+  await fetch(`${seerr}/api/v1/request`, { method: 'POST', headers: { 'X-Api-Key': 'mock-key', 'Content-Type': 'application/json' }, body: JSON.stringify({ mediaType: 'movie', mediaId: 1012, userId: 2 }) });
+  n = (await calls()).length;
+  assert.equal((await admin.undo('movie:1012')).status, 200);
+  const undone = said(await callsSince(n));
+  assert.equal(undone.length, 1, undone.join(', '));
+  assert.match(undone[0], /^DELETE \/request\/\d+$/);
+
+  // Radarr can't be reached: the undo fails and stays possible
+  assert.equal((await admin.act('movie:1013', 'add')).status, 200);
+  await fetch(`${seerr}/_fail?what=mediaFile&on=1`);
+  n = (await calls()).length;
+  assert.equal((await admin.undo('movie:1013')).status, 502);
+  assert.deepEqual(said(await callsSince(n)), ['DELETE /media/8013/file']);
+  await fetch(`${seerr}/_fail?what=mediaFile&on=0`);
+  n = (await calls()).length;
+  assert.equal((await admin.undo('movie:1013')).status, 200);
+  assert.deepEqual(said(await callsSince(n)), ['DELETE /media/8013/file', 'DELETE /media/8013']);
+
+  // Every season already requested: Seerr creates nothing, so nothing is recorded
+  const before = (await admin.api('/api/stats')).data.add;
+  const r = await admin.act('tv:3009', 'add');
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /No seasons/);
+  assert.equal((await admin.api('/api/stats')).data.add, before);
+}
+
+async function rights(admin, alice) {
+  // A failed Radarr lookup isn't kept: profiles come back as soon as Radarr answers
+  await fetch(`${seerr}/_fail?what=service&on=1`);
+  assert.equal((await admin.api('/api/profiles')).data.movie, null);
+  await fetch(`${seerr}/_fail?what=service&on=0`);
+  assert.equal((await admin.api('/api/profiles')).data.movie?.profiles.length, 2);
+
+  // Picking a quality profile needs Seerr's advanced requests permission (Seerr doesn't check it)
+  assert.equal((await alice.api('/api/profiles')).data.movie, null);
+  let n = (await calls()).length;
+  let r = await alice.api('/api/action', { mediaType: 'movie', tmdbId: 1014, action: 'add', title: 'x', profileId: 2 });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /advanced/i);
+  assert.equal((await callsSince(n)).length, 0);
+  const carol = client();
+  r = await carol.api('/api/auth/signin', { method: 'local', email: 'carol@mock', password: 'pw' });
+  assert.deepEqual(r.data.user, { id: 4, name: 'Carol', admin: false });
+  assert.equal((await carol.api('/api/profiles')).data.movie?.profiles.length, 2);
+  n = (await calls()).length;
+  assert.equal((await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1015, action: 'add', title: 'x', profileId: 2 })).status, 200);
+  assert.equal((await callsSince(n))[0].body.profileId, 2);
+
+  // A title is a short line of text: anything else is refused, a long one is cut
+  const deep = '['.repeat(20000) + ']'.repeat(20000);
+  const raw = await fetch(`${base}/api/action`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice.cookie },
+    body: `{"mediaType":"movie","tmdbId":1019,"action":"skip","title":${deep}}`,
+  });
+  assert.equal(raw.status, 400);
+  assert.equal((await alice.api('/api/action', { mediaType: 'movie', tmdbId: 1018, action: 'unplayable', title: `a\nb${'x'.repeat(5000)}` })).status, 200);
+
+  // Seerr's statuses: 6 is blocklisted (not wanted), 7 is deleted (wanted again)
+  assert.equal((await alice.api('/api/item?key=movie:1016')).data.status, 6);
+  assert.equal((await alice.api('/api/item?key=movie:1017')).data.status, null);
 }
 
 async function perPerson(admin, alice) {
@@ -203,9 +278,10 @@ async function main() {
   const admin = client();
   const alice = client();
 
-  await setup(admin, alice);
+  await setup(admin, alice, srv);
   await gate(admin, alice);
   await addUndo(admin);
+  await rights(admin, alice);
   await perPerson(admin, alice);
 
   // Decisions and sign-ins survive a restart (SIGTERM writes the state at once);
@@ -217,6 +293,7 @@ async function main() {
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   const decisions = state.users['1'].decisions;
   assert.equal(decisions['tv:3001'].action, 'skip');
+  assert.equal(state.users['2'].decisions['movie:1018'].title, `a b${'x'.repeat(297)}`);
   decisions['movie:1002'].at = Date.now() - 11 * 60 * 1000; // past the undo window
   state.decisions = { 'movie:1010': { action: 'later', at: Date.now(), title: 'from before' } };
   fs.writeFileSync(file, JSON.stringify(state));

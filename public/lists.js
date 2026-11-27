@@ -82,7 +82,7 @@ async function renderRows() {
     }));
     box.replaceChildren(...lists.map((l) => {
       const watch = el('a', { className: 'pill', href: `./#/watch/list-${l.id}`, textContent: '▶ Watch' });
-      const edit = el('button', { type: 'button', className: 'pill', textContent: 'Edit', onclick: () => openEditor(l) });
+      const edit = el('button', { type: 'button', className: 'pill edit', textContent: 'Edit', onclick: () => openEditor(l) });
       return el('div', { className: 'list-row' },
         el('div', { className: 'list-main' },
           el('strong', { textContent: l.name }),
@@ -379,11 +379,17 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 (async () => {
+  let admin = false;
   try {
-    ({ lists, max } = await api('api/lists'));
+    const [l, me] = await Promise.all([api('api/lists'), api('api/auth/me')]);
+    ({ lists, max } = l);
+    admin = Boolean(me.user?.admin);
   } catch (e) {
     status($('home-result'), `Couldn't load your lists: ${e.message}`, 'err');
   }
+  // Everyone's sections: only Seerr admins change them.
+  document.body.classList.toggle('not-admin', !admin);
+  if (!admin) return renderRows();
   const q = new URLSearchParams(location.search);
   const editing = q.get('edit') && lists.find((l) => l.id === q.get('edit'));
   if (editing) openEditor(editing);

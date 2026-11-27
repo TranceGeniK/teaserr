@@ -17,13 +17,15 @@ function setLoading(on) {
   for (const id of ['btn-skip', 'btn-later', 'btn-add', 'profile']) $(id).disabled = on;
 }
 
+const STATUS_LABEL = { 4: 'Partly available', 5: 'Already available', 6: 'Blocklisted in Seerr' };
+
 function render(item) {
   setLoading(false);
   $('title').textContent = item.title;
   glitch($('title').parentElement);
   $('year').textContent = item.year ? `(${item.year})` : '';
   $('btn-add').disabled = Boolean(item.status); // already requested or available
-  $('reason').textContent = item.status ? (item.status === 5 ? 'Already available' : 'Already requested') : item.reason || '';
+  $('reason').textContent = item.status ? STATUS_LABEL[item.status] || 'Already requested' : item.reason || '';
   renderRatings(item);
   renderProviders(item);
   const meta = [];
@@ -195,11 +197,13 @@ function renderTabs() {
       return b;
     }));
   }
-  // Last tab: build a list of your own.
-  $('tabs').append(Object.assign(document.createElement('a'), {
-    href: 'lists.html', className: 'tab-add', textContent: '＋', title: 'Your lists: build a section with Seerr’s filters',
-  }));
-  $('tabs').lastChild.setAttribute('aria-label', 'Your lists');
+  // Last tab, for admins: build a list.
+  if (me?.admin) {
+    $('tabs').append(Object.assign(document.createElement('a'), {
+      href: 'lists.html', className: 'tab-add', textContent: '＋', title: 'Lists: build a section with Seerr’s filters',
+    }));
+    $('tabs').lastChild.setAttribute('aria-label', 'Lists');
+  }
   // Shortcut hint: as many number keys as sections (at most 9).
   const last = document.querySelector('#keys .k-last');
   if (last) last.textContent = String(Math.min(9, sections.length));

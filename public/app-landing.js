@@ -18,7 +18,7 @@ function renderCards() {
     Object.assign(document.createElement('strong'), { textContent: sections.some((s) => s.list) ? 'Your lists' : 'Build a list' }),
     Object.assign(document.createElement('span'), { className: 'card-text', textContent: 'Genres, years, services… the filters of Seerr’s Discover page' }),
   );
-  $('section-cards').replaceChildren(...sections.map((s) => {
+  const cards = sections.map((s) => {
     const b = document.createElement('button');
     b.className = 'card';
     b.role = 'radio';
@@ -35,7 +35,9 @@ function renderCards() {
     b.append(ico, t, d);
     b.onclick = () => switchSection(s.id);
     return b;
-  }), own);
+  });
+  // Lists are the admins' to build; everyone watches them.
+  $('section-cards').replaceChildren(...cards, ...(me?.admin ? [own] : []));
 }
 
 // Hero: crossfade the backdrops of the next trailers in the chosen section.

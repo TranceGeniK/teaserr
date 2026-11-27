@@ -369,11 +369,32 @@ for (const b of document.querySelectorAll('[data-clear]')) {
 
 // ---- boot
 
+// Not connected yet: the code from the server's log opens setup for this browser.
+function askSetupCode() {
+  document.body.classList.add('setup');
+  $('welcome').classList.remove('hidden');
+  $('settings-title').classList.add('hidden');
+  $('back').classList.add('hidden');
+  $('form').classList.add('hidden');
+  $('unlock').classList.remove('hidden');
+  $('setup-code').focus();
+  $('unlock').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api('api/setup/unlock', { code: $('setup-code').value });
+      location.reload();
+    } catch (err) {
+      status($('unlock-result'), `✗ ${err.message}`, 'err');
+    }
+  };
+}
+
 (async () => {
   let s;
   try {
     s = await api('api/settings');
   } catch (e) {
+    if (e.setupCode) return askSetupCode();
     status($('save-result'), `✗ ${e.message}`, 'err');
     return;
   }
