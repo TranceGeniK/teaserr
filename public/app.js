@@ -177,7 +177,15 @@ function glitch(el) {
   el.classList.add('glitch');
 }
 
+// Waiting for the feed: placeholder bars in the details column (never over the
+// player) and no live-looking buttons.
+function setLoading(on) {
+  document.body.classList.toggle('loading', on);
+  for (const id of ['btn-skip', 'btn-later', 'btn-add', 'profile']) $(id).disabled = on;
+}
+
 function render(item) {
+  setLoading(false);
   $('title').textContent = item.title;
   glitch($('title').parentElement);
   $('year').textContent = item.year ? `(${item.year})` : '';
@@ -276,7 +284,11 @@ async function next() {
   const seq = ++navSeq;
   clearTimeout(stallTimer);
   current = null;
-  if (!queue.length) await fillQueue();
+  if (!queue.length) {
+    setLoading(true);
+    player?.pauseVideo?.(); // the title just decided on shouldn't play on while we wait
+    await fillQueue();
+  }
   // A section switch, an undo or the landing page took over while we waited.
   if (seq !== navSeq || !started) return;
   if (!queue.length) return showEmpty();
@@ -288,6 +300,7 @@ async function next() {
 // Two different screens, so a Seerr outage doesn't read as "you've seen it all".
 function showEmpty() {
   player?.stopVideo?.();
+  setLoading(false);
   const failed = Boolean(feedError);
   const label = sections.find((s) => s.id === section)?.label || 'this section';
   const el = $('empty');
@@ -828,6 +841,7 @@ async function begin({ route = null } = {}) {
   }
   if (!route) setRoute(routeFor(null), true);
   renderTabs();
+  if (route?.key || !queue.length) setLoading(true);
   if (route?.key) {
     try {
       const it = await api(`api/item?key=${encodeURIComponent(route.key)}`);
@@ -843,6 +857,7 @@ function goLanding() {
   navSeq += 1; // drop a next() still waiting for the feed
   clearTimeout(stallTimer);
   clearTimeout(emptyTimer); // or it would start a trailer behind the landing page
+  setLoading(false);
   player?.stopVideo?.();
   if (current) {
     queue.unshift(current.item); // still undecided: keep it first in line

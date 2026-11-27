@@ -118,6 +118,22 @@ a:hover { color: var(--link-hover); }
 
 #info { overflow-y: auto; min-height: 0; }
 
+/* Waiting for the feed: placeholder bars where the details will be. */
+#loading { display: none; }
+body.loading #loading { display: block; animation: loading-in 0.2s 0.3s both; } /* not for a quick fetch */
+body.loading #info > :not(#loading) { display: none; }
+#loading i {
+  display: block; height: 12px; margin-top: 12px;
+  background: linear-gradient(90deg, var(--ink-700) 40%, color-mix(in srgb, var(--neon-cyan) 40%, var(--ink-700)) 50%, var(--ink-700) 60%) 0 0 / 300% 100%;
+  animation: loading-sweep 1.4s linear infinite;
+}
+#loading i:nth-of-type(1) { height: 26px; width: 70%; margin-top: 14px; }
+#loading i:nth-of-type(2) { width: 45%; }
+#loading i:nth-of-type(3) { margin-top: 22px; }
+#loading i:nth-of-type(4) { width: 85%; }
+@keyframes loading-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes loading-in { from { opacity: 0; } }
+
 #tabs {
   grid-area: tabs;
   display: flex;
@@ -556,6 +572,9 @@ body.pre #backdrop { display: none; }
     box-shadow: 0 0 10px rgba(255, 43, 214, 0.35);
   }
   body.compact .chip, body.compact #meta, body.compact #overview, body.compact #swipe-hint { display: none; }
+  body.compact #loading .chip { display: inline-block; }
+  body.compact #loading i { height: 8px; margin-top: 8px; }
+  body.compact #loading i:nth-of-type(1) { height: 16px; }
   body.compact #ratings { gap: 3px; margin: 3px 0; }
   body.compact .prov-label, body.compact .prov-more { display: none; }
   body.compact #providers img { width: 18px; height: 18px; }
@@ -819,5 +838,5 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img { animation: none !important; }
+  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img, #loading, #loading i { animation: none !important; }
 }
