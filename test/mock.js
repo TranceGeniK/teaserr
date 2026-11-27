@@ -19,6 +19,7 @@ const USERS = {
 const requests = []; // { id, mediaId } of the requests made, until deleted
 const fail = { mediaFile: false, service: false, me: false, user: false }; // GET /_fail?what=mediaFile|service|me|user&on=1[&mode=drop]
 let slowStatus = 0; // GET /_slow?ms=400: /status answers that late (a settings save's connection check)
+let slowUser = 0; // GET /_slow?ms=400&what=user: /user/:id does (a sign-in in flight)
 const API_KEY = 'mock-key';
 // GET /_expire?uid=2 ends that user's sessions, as Seerr does after 30 days.
 const expired = new Set();
@@ -45,7 +46,11 @@ http.createServer((req, res) => {
       fail[q.get('what')] = q.get('on') === '1' && (q.get('mode') || true);
       return send(res, 200, {});
     }
-    if (p === '/_slow') { slowStatus = Number(new URL(req.url, 'http://x').searchParams.get('ms')); return send(res, 200, {}); }
+    if (p === '/_slow') {
+      const q = new URL(req.url, 'http://x').searchParams;
+      if (q.get('what') === 'user') slowUser = Number(q.get('ms')); else slowStatus = Number(q.get('ms'));
+      return send(res, 200, {});
+    }
     if (p === '/_remove') { delete USERS[new URL(req.url, 'http://x').searchParams.get('uid')]; return send(res, 200, {}); } // GET /_remove?uid=4: deleted in Seerr
     if (p === '/_perms') { // GET /_perms?uid=4&p=32: an admin changes that user's permissions
       const q = new URL(req.url, 'http://x').searchParams;
@@ -78,7 +83,7 @@ http.createServer((req, res) => {
     if (p === '/auth/me') return who ? send(res, 200, publicUser(who)) : asKey ? send(res, 200, publicUser(USERS[1])) : denied();
     const um = /^\/user\/(\d+)$/.exec(p);
     if (um && fail.user) return send(res, 500, { message: 'boom' });
-    if (um) return !asKey ? denied() : USERS[um[1]] ? send(res, 200, publicUser(USERS[um[1]])) : send(res, 404, { message: 'User not found.' });
+    if (um) return setTimeout(() => (!asKey ? denied() : USERS[um[1]] ? send(res, 200, publicUser(USERS[um[1]])) : send(res, 404, { message: 'User not found.' })), slowUser);
     if (p === '/settings/main') {
       if (who && !(who.permissions & 2)) return send(res, 403, { message: 'Forbidden' });
       return send(res, 200, { streamingRegion: 'US', ...(who ? { apiKey: API_KEY } : {}) });

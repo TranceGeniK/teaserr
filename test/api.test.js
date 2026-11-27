@@ -301,6 +301,18 @@ async function rights(admin, alice) {
   assert.notEqual((await admin.api('/api/settings')).data.values.defaultSection, race);
   assert.equal((await admin.api('/api/settings', { apiKey: 'secret-key' })).status, 200);
 
+  // An API-key sign-in still waiting on Seerr when the key changes: it doesn't come out as the new key's
+  const late = client();
+  await fetch(`${seerr}/_slow?ms=400&what=user`);
+  const [lateIn] = await Promise.all([
+    late.api('/api/auth/signin', { method: 'apikey', apiKey: 'secret-key' }),
+    sleep(100).then(() => admin.api('/api/settings', { apiKey: 'mock-key' })),
+  ]);
+  await fetch(`${seerr}/_slow?ms=0&what=user`);
+  assert.equal(lateIn.status, 200, JSON.stringify(lateIn.data));
+  assert.equal((await late.api('/api/stats')).status, 401, 'signed in with the old key, kept with the new one');
+  assert.equal((await admin.api('/api/settings', { apiKey: 'secret-key' })).status, 200);
+
   // A title is a short line of text: anything else is refused, a long one is cut
   const deep = '['.repeat(20000) + ']'.repeat(20000);
   const raw = await fetch(`${base}/api/action`, {
