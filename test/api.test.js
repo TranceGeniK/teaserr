@@ -252,6 +252,11 @@ async function rights(admin, alice) {
   fs.rmSync(sessionsPath);
   fs.mkdirSync(path.join(sessionsPath, 'x'), { recursive: true });
   r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1006, action: 'add', title: 'x', profileId: 2 });
+  const out = client(); // a sign-out the file can't record still signs out
+  await out.api('/api/auth/signin', { method: 'local', email: 'bob@mock', password: 'pw' });
+  assert.equal((await out.api('/api/stats')).status, 200);
+  assert.equal((await out.api('/api/auth/signout', {})).status, 200);
+  assert.equal((await out.api('/api/stats')).status, 401);
   fs.rmSync(sessionsPath, { recursive: true });
   fs.writeFileSync(sessionsPath, sessionsText);
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -278,6 +283,9 @@ async function rights(admin, alice) {
   fs.writeFileSync(settingsPath, settingsText);
   assert.ok(r.status >= 400, JSON.stringify(r.data));
   assert.equal((await admin.api('/api/settings')).data.values.language, 'en');
+  assert.equal((await admin.api('/api/settings', { laterDays: 15 })).status, 200); // the next save doesn't write it either
+  assert.equal(JSON.parse(fs.readFileSync(settingsPath, 'utf8')).language, 'en');
+  assert.equal((await admin.api('/api/settings', { laterDays: 14 })).status, 200);
 
   // A list deleted while a settings save makes it the start page: the start page goes back to the default
   r = await admin.api('/api/lists', { list: { name: 'Race', mediaTypes: ['movie'] } });
