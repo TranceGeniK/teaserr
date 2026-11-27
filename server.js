@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 // ---------------------------------------------------------------- config
 //
@@ -257,9 +258,13 @@ const SERVED_TTL = 2 * 3600 * 1000;
 const WANTED_STATUS = new Set([undefined, null, 1, 6]);
 const MAX_PAGES = 25;
 
-function makeListSource(id, reason, p, fixedType) {
+// query(): what to send besides the page. Seerr reads `language` on
+// /discover/movies and /discover/tv as the ORIGINAL language filter, so those
+// lists must not get the display language.
+function makeListSource(id, reason, p, fixedType, query = () => ({ language: CFG.language })) {
   return {
     id,
+    mediaType: fixedType || null,
     page: 0,
     totalPages: Infinity,
     buf: [],
@@ -267,7 +272,7 @@ function makeListSource(id, reason, p, fixedType) {
       if (this.page >= Math.min(this.totalPages, MAX_PAGES)) return false;
       this.page += 1;
       const buf = this.buf;
-      const r = await seerr('GET', p, { query: { page: this.page, language: CFG.language } });
+      const r = await seerr('GET', p, { query: { ...query(), page: this.page } });
       if (this.buf !== buf) return true; // reset meanwhile (settings changed): drop the old page
       this.totalPages = r.totalPages || this.page;
       for (const it of r.results || []) {
@@ -392,15 +397,135 @@ function makeRecSource() {
 const SOURCE_FACTORIES = {
   recs: makeRecSource,
   trending: () => makeListSource('trending', 'Trending', '/discover/trending'),
-  movies: () => makeListSource('movies', 'Popular movie', '/discover/movies', 'movie'),
-  tv: () => makeListSource('tv', 'Popular series', '/discover/tv', 'tv'),
+  movies: () => makeListSource('movies', 'Popular movie', '/discover/movies', 'movie', () => ({})),
+  tv: () => makeListSource('tv', 'Popular series', '/discover/tv', 'tv', () => ({})),
   upMovies: () => makeListSource('upMovies', 'Coming soon', '/discover/movies/upcoming', 'movie'),
   upTv: () => makeListSource('upTv', 'Coming soon', '/discover/tv/upcoming', 'tv'),
 };
 
 // Each section is its own feed with its own cursors into the source lists.
 // The pattern sets how sources interleave; "For you" leans on recommendations.
-const SECTION_DEFS = [
+// ---------------------------------------------------------------- custom lists
+//
+// The user's own sections, built with the filters of Seerr's discover page.
+// A list is one media type: movie and series filters differ (date fields,
+// studio, status, ratings and providers have their own ids).
+
+const LISTS_FILE = path.join(CONFIG_DIR, 'lists.json');
+const MAX_LISTS = 12;
+const LIST_SORTS = {
+  movie: ['popularity.desc', 'primary_release_date.desc', 'primary_release_date.asc', 'vote_average.desc', 'vote_count.desc', 'revenue.desc', 'original_title.asc'],
+  tv: ['popularity.desc', 'first_air_date.desc', 'first_air_date.asc', 'vote_average.desc', 'vote_count.desc', 'original_name.asc'],
+};
+const TV_STATUS = [0, 1, 2, 3, 4, 5]; // returning, planned, in production, ended, cancelled, pilot
+
+function normalizeList(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('Bad list');
+  const mediaType = raw.mediaType === 'movie' || raw.mediaType === 'tv' ? raw.mediaType : null;
+  if (!mediaType) throw bad('Pick movies or series');
+  const name = String(raw.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!name) throw bad('Give the list a name');
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const ids = (v, max) => [...new Set(arr(v).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, max);
+  const named = (v, max) => {
+    const seen = new Set();
+    return arr(v)
+      .filter((x) => x && Number.isInteger(Number(x.id)) && Number(x.id) > 0 && !seen.has(Number(x.id)) && seen.add(Number(x.id)))
+      .slice(0, max)
+      .map((x) => ({ id: Number(x.id), name: String(x.name || x.id).slice(0, 60) }));
+  };
+  const num = (v, lo, hi, what) => {
+    if (v === '' || v == null) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < lo || n > hi) throw bad(`${what} must be between ${lo} and ${hi}`);
+    return n;
+  };
+  const date = (v, what) => {
+    if (!v) return '';
+    const d = String(v);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw bad(`${what} must be a date like 2024-01-31`);
+    return d;
+  };
+  const range = (lo, hi, what) => {
+    if (lo != null && hi != null && lo > hi) throw bad(`${what}: the minimum is above the maximum`);
+  };
+  const region = String(raw.region || '').toUpperCase();
+  const l = {
+    id: typeof raw.id === 'string' && /^[a-z0-9]{4,16}$/.test(raw.id) ? raw.id : crypto.randomBytes(4).toString('hex'),
+    name,
+    mediaType,
+    sortBy: LIST_SORTS[mediaType].includes(raw.sortBy) ? raw.sortBy : 'popularity.desc',
+    genres: ids(raw.genres, 20),
+    genreMode: raw.genreMode === 'all' ? 'all' : 'any',
+    keywords: named(raw.keywords, 20),
+    excludeKeywords: named(raw.excludeKeywords, 20),
+    studio: mediaType === 'movie' ? named(raw.studio ? [raw.studio] : [], 1)[0] || null : null,
+    from: date(raw.from, 'Released from'),
+    to: date(raw.to, 'Released until'),
+    runtimeMin: num(raw.runtimeMin, 0, 600, 'Runtime'),
+    runtimeMax: num(raw.runtimeMax, 0, 600, 'Runtime'),
+    scoreMin: num(raw.scoreMin, 0, 10, 'TMDB score'),
+    scoreMax: num(raw.scoreMax, 0, 10, 'TMDB score'),
+    votesMin: num(raw.votesMin, 0, 1e6, 'Vote count'),
+    providers: ids(raw.providers, 50),
+    certifications: [...new Set(arr(raw.certifications).map(String).filter((c) => /^[\w+\-. ]{1,12}$/.test(c)))].slice(0, 20),
+    originalLanguage: /^[a-z]{2}$/.test(raw.originalLanguage) ? raw.originalLanguage : '',
+    status: mediaType === 'tv' ? [...new Set(arr(raw.status).map(Number).filter((n) => TV_STATUS.includes(n)))] : [],
+    // Streaming services and content ratings are per country: the one they were picked for.
+    region: /^[A-Z]{2}$/.test(region) ? region : '',
+  };
+  if (l.from && l.to && l.from > l.to) throw bad('Released from is after Released until');
+  range(l.runtimeMin, l.runtimeMax, 'Runtime');
+  range(l.scoreMin, l.scoreMax, 'TMDB score');
+  if ((l.providers.length || l.certifications.length) && !l.region) throw bad('Streaming services and ratings need a region');
+  return l;
+}
+
+// The Seerr discover query for a list, built only from the checked fields above.
+function listQuery(l) {
+  const movie = l.mediaType === 'movie';
+  const q = { sortBy: l.sortBy };
+  if (l.genres.length) q.genre = l.genres.join(l.genreMode === 'all' ? ',' : '|');
+  if (l.keywords.length) q.keywords = l.keywords.map((k) => k.id).join('|');
+  if (l.excludeKeywords.length) q.excludeKeywords = l.excludeKeywords.map((k) => k.id).join(',');
+  if (movie && l.studio) q.studio = l.studio.id;
+  if (l.from) q[movie ? 'primaryReleaseDateGte' : 'firstAirDateGte'] = l.from;
+  if (l.to) q[movie ? 'primaryReleaseDateLte' : 'firstAirDateLte'] = l.to;
+  if (l.runtimeMin != null) q.withRuntimeGte = l.runtimeMin;
+  if (l.runtimeMax != null) q.withRuntimeLte = l.runtimeMax;
+  if (l.scoreMin != null) q.voteAverageGte = l.scoreMin;
+  if (l.scoreMax != null) q.voteAverageLte = l.scoreMax;
+  if (l.votesMin != null) q.voteCountGte = l.votesMin;
+  if (l.providers.length) Object.assign(q, { watchProviders: l.providers.join('|'), watchRegion: l.region });
+  if (l.certifications.length) {
+    Object.assign(q, { certification: l.certifications.join('|'), certificationCountry: l.region, certificationMode: 'exact' });
+  }
+  if (l.originalLanguage) q.language = l.originalLanguage; // Seerr: original language here
+  if (!movie && l.status.length) q.status = l.status.join('|');
+  return q;
+}
+
+function loadLists() {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(LISTS_FILE, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error('could not read lists.json:', e.message);
+    return [];
+  }
+  const out = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    try {
+      const l = normalizeList(r);
+      if (!out.some((x) => x.id === l.id)) out.push(l);
+    } catch (e) {
+      console.error(`ignoring list "${r?.name}" in lists.json: ${e.message}`);
+    }
+  }
+  return out.slice(0, MAX_LISTS);
+}
+
+const BUILTIN_SECTIONS = [
   { id: 'foryou', label: 'For you', pattern: ['recs', 'trending', 'recs', 'movies', 'upMovies', 'recs', 'tv', 'trending', 'recs', 'upTv'] },
   { id: 'recommended', label: 'Recommended', pattern: ['recs'] },
   { id: 'trending', label: 'Trending', pattern: ['trending'] },
@@ -408,30 +533,37 @@ const SECTION_DEFS = [
   { id: 'popular', label: 'Popular', pattern: ['movies', 'tv'] },
 ];
 
-// Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
-// An unknown saved value would otherwise make every later save fail.
-if (!SECTION_DEFS.some((d) => d.id === CFG.defaultSection)) {
-  console.error(`ignoring default section "${CFG.defaultSection}": no such section`);
-  CFG.defaultSection = SETTINGS.defaultSection[1];
-}
+// The user's own lists (see "custom lists" below) come after the built-in sections.
+const listDef = (l) => ({ id: `list-${l.id}`, label: l.name, pattern: ['list'], list: l });
+const sectionDefs = () => [...BUILTIN_SECTIONS, ...lists.map(listDef)];
 
 const RESET_MS = 6 * 3600 * 1000;
 
-const sections = new Map(
-  SECTION_DEFS.map((def) => [
-    def.id,
-    {
-      ...def,
-      sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, SOURCE_FACTORIES[id]()])),
-      pos: 0,
-      ready: [],
-      exhausted: new Set(),
-      requeue: [], // candidates whose details failed on a Seerr hiccup
-      failedAt: 0,
-      lastReset: Date.now(),
-    },
-  ]),
-);
+function makeSection(def) {
+  const factories = def.list
+    ? { list: () => makeListSource('list', def.list.name, `/discover/${def.list.mediaType === 'movie' ? 'movies' : 'tv'}`, def.list.mediaType, () => listQuery(def.list)) }
+    : SOURCE_FACTORIES;
+  return {
+    ...def,
+    sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, factories[id]()])),
+    pos: 0,
+    ready: [],
+    exhausted: new Set(),
+    requeue: [], // candidates whose details failed on a Seerr hiccup
+    failedAt: 0,
+    lastReset: Date.now(),
+  };
+}
+
+let lists = loadLists();
+const sections = new Map(sectionDefs().map((def) => [def.id, makeSection(def)]));
+
+// Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
+// An unknown saved value would otherwise make every later save fail.
+if (!sections.has(CFG.defaultSection)) {
+  console.error(`ignoring default section "${CFG.defaultSection}": no such section`);
+  CFG.defaultSection = SETTINGS.defaultSection[1];
+}
 
 // Discover lists change over the day: start over from page 1 every few hours,
 // and right away once every source of the section has run dry.
@@ -448,11 +580,12 @@ function maybeResetSection(sec, force = false) {
   }
 }
 
-function sourceAllowed(id) {
-  if (id === 'movies' || id === 'upMovies') return CFG.mediaTypes.includes('movie');
-  if (id === 'tv' || id === 'upTv') return CFG.mediaTypes.includes('tv');
-  return true;
+// A source of one media type is off when Settings leave that type out.
+function sourceAllowed(sec, id) {
+  const t = sec.sources[id]?.mediaType;
+  return !t || CFG.mediaTypes.includes(t);
 }
+const sectionShown = (sec) => sec.pattern.some((id) => sourceAllowed(sec, id));
 
 // gen: the feed generation the build started in. Once settings reset the
 // feeds, a build still running must not take titles off the fresh lists.
@@ -461,7 +594,7 @@ async function nextCandidate(sec, gen = feedGeneration) {
   maybeResetSection(sec);
   // Titles a Seerr hiccup kept from being built: try them again first, a minute later.
   if (sec.requeue.length && Date.now() - sec.failedAt > 60 * 1000) return sec.requeue.shift();
-  if (sec.pattern.every((id) => sec.exhausted.has(id) || !sourceAllowed(id))) {
+  if (sec.pattern.every((id) => sec.exhausted.has(id) || !sourceAllowed(sec, id))) {
     // Ran dry: start over (decided and recently served titles stay filtered),
     // but at most every 10 minutes so an empty section doesn't hammer Seerr.
     if (Date.now() - sec.lastReset < 10 * 60 * 1000) return null;
@@ -469,7 +602,7 @@ async function nextCandidate(sec, gen = feedGeneration) {
   }
   for (let tries = 0; tries < sec.pattern.length * 2; tries++) {
     const id = sec.pattern[sec.pos++ % sec.pattern.length];
-    if (sec.exhausted.has(id) || !sourceAllowed(id)) continue;
+    if (sec.exhausted.has(id) || !sourceAllowed(sec, id)) continue;
     const src = sec.sources[id];
     if (src.retryAt > Date.now()) continue; // failed a moment ago: don't wait on it again
     let failed = false;
@@ -747,7 +880,8 @@ function topUp(sec) {
     const items = await buildFeed(sec, need, new Set());
     // Settings changed meanwhile: drop them (served was cleared with the reset,
     // deleting now could free a fresh build's reservation of the same title).
-    if (gen === feedGeneration) sec.ready.push(...items);
+    if (sec.dead) for (const it of items) served.delete(it.key); // list edited or deleted meanwhile
+    else if (gen === feedGeneration) sec.ready.push(...items);
   }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
     .finally(() => {
       sec.topping = false;
@@ -756,8 +890,10 @@ function topUp(sec) {
     });
 }
 
+// Lists are only warmed once opened: a narrow list would otherwise reserve
+// titles other sections then can't show, and every list costs Seerr calls at boot.
 function warmAll() {
-  for (const sec of sections.values()) topUp(sec);
+  for (const sec of sections.values()) if (!sec.list) topUp(sec);
 }
 
 let feedGeneration = 0;
@@ -813,7 +949,7 @@ function release(keys) {
     served.delete(k);
     const h = handedOut.get(k);
     handedOut.delete(k);
-    if (!h || !h.item || h.gen !== feedGeneration || isDecided(k) || h.sec.ready.some((x) => x.key === k)) continue;
+    if (!h || !h.item || h.gen !== feedGeneration || isDecided(k) || h.sec.dead || h.sec.ready.some((x) => x.key === k)) continue;
     // Back in this section's ready pool: still reserved, so another section
     // doesn't build and hand out the same title meanwhile.
     served.set(k, Date.now());
@@ -963,7 +1099,7 @@ async function undo({ mediaType, tmdbId }) {
 
 // ---------------------------------------------------------------- settings API
 
-const SECTION_LIST = () => SECTION_DEFS.map(({ id, label }) => ({ id, label }));
+const SECTION_LIST = () => [...sections.values()].map(({ id, label }) => ({ id, label }));
 
 function publicSettings() {
   const values = {};
@@ -1034,7 +1170,7 @@ async function saveSettings(body) {
     if (key === 'apiKey' && !body.apiKey) continue; // left blank = keep the saved key
     next[key] = parse(body[key]);
   }
-  if ('defaultSection' in next && !SECTION_DEFS.some((d) => d.id === next.defaultSection)) throw bad('Unknown section');
+  if ('defaultSection' in next && !sections.has(next.defaultSection)) throw bad('Unknown section');
 
   const urlChanged = 'seerrUrl' in next && next.seerrUrl !== CFG.seerrUrl;
   if (urlChanged && !next.apiKey) throw bad('Enter the API key again when changing the Seerr URL');
@@ -1057,6 +1193,129 @@ async function saveSettings(body) {
   if (feedChanged) resetFeeds();
   log('settings saved:', Object.keys(next).map((k) => (k === 'apiKey' ? 'apiKey=***' : `${k}=${JSON.stringify(next[k])}`)).join(' '));
   return publicSettings();
+}
+
+// ---------------------------------------------------------------- custom lists API
+
+async function writeJsonFile(file, data) {
+  await fsp.mkdir(CONFIG_DIR, { recursive: true });
+  const tmp = `${file}.tmp`;
+  await fsp.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  await fsp.rename(tmp, file);
+}
+
+let listsSaving = Promise.resolve();
+const saveLists = () => (listsSaving = listsSaving.catch(() => {}).then(() => writeJsonFile(LISTS_FILE, lists)));
+
+// A list's section starts over on its new filters. Only that section: the
+// rest of the feed (and the title on screen, and its undo) stays as it was.
+function dropSection(id) {
+  const old = sections.get(id);
+  if (!old) return;
+  old.dead = true; // builds still running throw their titles away
+  for (const it of old.ready) served.delete(it.key); // never shown: free for the other sections
+  old.ready = [];
+}
+
+async function putList(raw) {
+  const l = normalizeList(raw);
+  const i = lists.findIndex((x) => x.id === l.id);
+  if (i < 0 && lists.length >= MAX_LISTS) throw bad(`At most ${MAX_LISTS} lists`);
+  const next = [...lists];
+  if (i < 0) next.push(l);
+  else next[i] = l;
+  lists = next;
+  await saveLists();
+  const def = listDef(l);
+  dropSection(def.id);
+  sections.set(def.id, makeSection(def)); // same key: an edited list keeps its place
+  log(`list ${i < 0 ? 'added' : 'saved'}: ${l.name} (${l.mediaType})`, JSON.stringify(listQuery(l)));
+  return { list: l, lists };
+}
+
+async function deleteList(id) {
+  const l = lists.find((x) => x.id === id);
+  if (!l) throw Object.assign(new Error('No such list'), { status: 404 });
+  lists = lists.filter((x) => x !== l);
+  await saveLists();
+  const secId = listDef(l).id;
+  dropSection(secId);
+  sections.delete(secId);
+  // It was the start page: back to the default, or every later settings save would fail.
+  if (CFG.defaultSection === secId) {
+    CFG.defaultSection = SETTINGS.defaultSection[1];
+    if (fileSettings.defaultSection === secId) {
+      fileSettings = { ...fileSettings, defaultSection: CFG.defaultSection };
+      await writeJsonFile(SETTINGS_FILE, fileSettings);
+    }
+  }
+  log(`list deleted: ${l.name}`);
+  return { lists };
+}
+
+// What a list would show: Seerr's count and the first page, as posters.
+async function previewList(raw) {
+  const l = normalizeList({ name: 'preview', ...raw });
+  const r = await seerr('GET', `/discover/${l.mediaType === 'movie' ? 'movies' : 'tv'}`, { query: { ...listQuery(l), page: 1 } });
+  const results = (r.results || []).filter((it) => !it.adult);
+  return {
+    total: r.totalResults || 0,
+    items: results.slice(0, 12).map((it) => ({
+      title: it.title || it.name,
+      year: (it.releaseDate || it.firstAirDate || '').slice(0, 4),
+      poster: it.posterPath ? `https://image.tmdb.org/t/p/w185${it.posterPath}` : null,
+      key: `${l.mediaType}:${it.id}`,
+    })),
+  };
+}
+
+// Everything the filter form offers, for one media type and region.
+const optionsCache = new Map();
+async function listOptions(type, regionIn) {
+  if (type !== 'movie' && type !== 'tv') throw bad('Type must be movie or tv');
+  const region = /^[A-Z]{2}$/.test(regionIn) ? regionIn : (await streamingRegion()) || 'US';
+  const ck = `${type}:${region}:${CFG.language}`;
+  const hit = optionsCache.get(ck);
+  if (hit && Date.now() - hit.t < 3600 * 1000) return hit.data;
+  const plural = type === 'movie' ? 'movies' : 'tv';
+  const [genres, providers, certs, languages, regions] = await Promise.all([
+    seerr('GET', `/genres/${type}`, { query: { language: CFG.language } }),
+    seerr('GET', `/watchproviders/${plural}`, { query: { watchRegion: region } }),
+    seerr('GET', `/certifications/${type}`).catch(() => null),
+    seerr('GET', '/languages').catch(() => []),
+    seerr('GET', '/watchproviders/regions').catch(() => []),
+  ]);
+  const certList = ((certs?.certifications || certs || {})[region] || [])
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((c) => ({ id: c.certification, meaning: c.meaning || '' }));
+  const data = {
+    type,
+    region,
+    regions: (regions || []).map((r) => ({ code: r.iso_3166_1, name: r.english_name })).sort((a, b) => a.name.localeCompare(b.name)),
+    sorts: LIST_SORTS[type],
+    genres: (genres || []).map((g) => ({ id: g.id, name: g.name })),
+    providers: (providers || [])
+      .slice()
+      .sort((a, b) => (a.displayPriority ?? 999) - (b.displayPriority ?? 999))
+      .map((pr) => ({ id: pr.id, name: pr.name, logo: pr.logoPath ? `https://image.tmdb.org/t/p/w92${pr.logoPath}` : null })),
+    certifications: certList,
+    languages: (languages || [])
+      .map((x) => ({ code: x.iso_639_1, name: x.english_name || x.name || x.iso_639_1 }))
+      .filter((x) => /^[a-z]{2}$/.test(x.code))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    status: type === 'tv' ? TV_STATUS : [],
+  };
+  optionsCache.set(ck, { t: Date.now(), data });
+  return data;
+}
+
+async function listSearch(kind, q) {
+  const query = String(q || '').trim().slice(0, 80);
+  if (!query) return [];
+  if (kind !== 'keyword' && kind !== 'company') throw bad('Search keywords or companies');
+  const r = await seerr('GET', `/search/${kind}`, { query: { query, page: 1 } });
+  return (r.results || []).slice(0, 12).map((x) => ({ id: x.id, name: x.name, ...(x.origin_country ? { country: x.origin_country } : {}) }));
 }
 
 // ---------------------------------------------------------------- easy setup
@@ -1298,7 +1557,7 @@ const server = http.createServer(async (req, res) => {
         defaultSection: CFG.defaultSection,
         laterDays: CFG.laterDays,
         seerrUrl: publicSeerrUrl(),
-        sections: SECTION_DEFS.filter((d) => d.pattern.some(sourceAllowed)).map(({ id, label }) => ({ id, label })),
+        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaType: list?.mediaType })),
         stats: stats(),
         version: VERSION,
       });
@@ -1319,6 +1578,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { info: await seerrInfo(base) });
     }
     if (url.pathname === '/api/setup/signin' && req.method === 'POST') return send(res, 200, await signIn(await readJson(req)));
+    if (url.pathname === '/api/lists' && req.method === 'GET') return send(res, 200, { lists, max: MAX_LISTS });
+    if (url.pathname === '/api/lists' && req.method === 'POST') return send(res, 200, await putList((await readJson(req)).list));
+    if (url.pathname === '/api/lists/delete' && req.method === 'POST') return send(res, 200, await deleteList(String((await readJson(req)).id || '')));
+    if (url.pathname.startsWith('/api/lists/') && !configured()) return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
+    if (url.pathname === '/api/lists/preview' && req.method === 'POST') return send(res, 200, await previewList((await readJson(req)).list));
+    if (url.pathname === '/api/lists/options' && req.method === 'GET') {
+      return send(res, 200, await listOptions(url.searchParams.get('type'), String(url.searchParams.get('region') || '').toUpperCase()));
+    }
+    if (url.pathname === '/api/lists/search' && req.method === 'GET') {
+      return send(res, 200, { results: await listSearch(url.searchParams.get('kind'), url.searchParams.get('q')) });
+    }
     if (url.pathname === '/api/profiles' && req.method === 'GET') return send(res, 200, await profiles());
     if (url.pathname === '/api/seerr/users' && req.method === 'GET') return send(res, 200, { users: await seerrUsers() });
     if (url.pathname === '/api/stats' && req.method === 'GET') return send(res, 200, stats());
