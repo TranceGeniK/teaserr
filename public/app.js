@@ -224,6 +224,15 @@ function renderTabs() {
       return b;
     }));
   }
+  // Compact layout (phone in landscape): the same sections as a dropdown.
+  const sel = $('section-select');
+  sel.replaceChildren(...sections.map((s) => {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = s.label;
+    return o;
+  }));
+  sel.value = section;
   // Narrow screens scroll the tab row: keep the active tab visible.
   $('tabs').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -361,6 +370,17 @@ $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
 $('toast-undo').onclick = undo;
 $('mute').onclick = () => setMuted(!muted);
+$('section-select').onchange = (e) => {
+  switchSection(e.target.value);
+  e.target.blur();
+};
+
+// Full-height video in landscape leaves a narrow column: switch it to a
+// compact layout below ~210px.
+new ResizeObserver(([entry]) => {
+  document.body.classList.toggle('compact', entry.contentRect.width < 210);
+  document.body.classList.toggle('tiny', entry.contentRect.width < 120);
+}).observe($('panel'));
 
 document.addEventListener('keydown', (e) => {
   if (!started || e.ctrlKey || e.metaKey || e.altKey) return;
