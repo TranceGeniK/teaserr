@@ -4,6 +4,7 @@ RUN apk add --no-cache su-exec tzdata
 
 WORKDIR /app
 COPY package.json server.js docker-entrypoint.sh ./
+COPY lib ./lib
 COPY public ./public
 RUN chmod +x docker-entrypoint.sh
 
