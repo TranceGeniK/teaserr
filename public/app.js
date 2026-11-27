@@ -91,6 +91,7 @@ function onPlayerState(e) {
 
 function onPlayerError() {
   // 2/5/100/101/150: bad id, HTML5 issue, removed, or embedding disabled.
+  current && (current.broken = (current.broken || 0) + 1);
   tryNextVideo();
 }
 
@@ -100,12 +101,15 @@ function tryNextVideo() {
   current.vi += 1;
   if (current.vi < current.item.videos.length) {
     playVideo();
-  } else {
-    // No playable trailer for this title: drop it quietly for a while.
-    const item = current.item;
-    api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action: 'unplayable', title: item.title }).catch(() => {});
-    next();
+    return;
   }
+  // Only hide the title when YouTube said every video is unplayable. A stall
+  // (slow network, autoplay blocked) just moves on without remembering anything.
+  const item = current.item;
+  if (current.broken === item.videos.length) {
+    api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action: 'unplayable', title: item.title }).catch(() => {});
+  }
+  next();
 }
 
 function playVideo() {
@@ -169,6 +173,12 @@ async function next() {
   if (!queue.length) {
     player?.stopVideo?.();
     $('empty').classList.remove('hidden');
+    // Check again in a while: new titles show up as lists refresh.
+    setTimeout(() => {
+      exhausted = false;
+      $('empty').classList.add('hidden');
+      next();
+    }, 10 * 60 * 1000);
     return;
   }
   show(queue.shift());
@@ -243,6 +253,15 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     map[k]();
   }
+});
+
+// Clicking the YouTube player moves keyboard focus into its iframe, which
+// would swallow the shortcuts: hand focus back to the page.
+window.addEventListener('blur', () => {
+  setTimeout(() => {
+    if (document.activeElement?.tagName === 'IFRAME') document.activeElement.blur();
+    window.focus();
+  }, 0);
 });
 
 // Horizontal swipes on the details panel (never over the player):

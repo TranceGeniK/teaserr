@@ -230,6 +230,22 @@ const sources = {
 const PATTERN = ['recs', 'trending', 'recs', 'movies', 'upMovies', 'recs', 'tv', 'trending', 'recs', 'upTv'];
 let patternPos = 0;
 const exhausted = new Set();
+const RESET_MS = 6 * 3600 * 1000;
+let lastReset = Date.now();
+
+// Discover lists change over the day: start over from page 1 every few hours,
+// and right away once every source has run dry.
+function maybeResetSources(force = false) {
+  if (!force && Date.now() - lastReset < RESET_MS) return;
+  lastReset = Date.now();
+  exhausted.clear();
+  for (const src of Object.values(sources)) {
+    src.buf = [];
+    if ('page' in src) { src.page = 0; src.totalPages = Infinity; }
+  }
+  recSource.seeds = null;
+  recSource.usedSeeds.clear();
+}
 
 function sourceAllowed(id) {
   if (id === 'movies' || id === 'upMovies') return CFG.mediaTypes.includes('movie');
@@ -238,21 +254,28 @@ function sourceAllowed(id) {
 }
 
 async function nextCandidate() {
+  maybeResetSources();
+  if (PATTERN.every((id) => exhausted.has(id) || !sourceAllowed(id))) maybeResetSources(true);
   for (let tries = 0; tries < PATTERN.length * 2; tries++) {
     const id = PATTERN[patternPos++ % PATTERN.length];
     if (exhausted.has(id) || !sourceAllowed(id)) continue;
     const src = sources[id];
+    let failed = false;
     while (!src.buf.length) {
       let more = false;
       try {
         more = await src.refill();
       } catch (e) {
+        // Seerr hiccup: skip this source for now, but don't write it off.
         log(`source ${id} failed:`, e.message);
+        if ('page' in src) src.page = Math.max(0, src.page - 1);
+        failed = true;
+        break;
       }
       if (!more) break;
     }
     if (!src.buf.length) {
-      exhausted.add(id);
+      if (!failed) exhausted.add(id);
       continue;
     }
     return src.buf.shift();
@@ -374,11 +397,16 @@ async function act({ mediaType, tmdbId, action, title }) {
   return { ok: true };
 }
 
+const UNDO_ADD_MS = 10 * 60 * 1000;
+
 async function undo({ mediaType, tmdbId }) {
   const key = `${mediaType}:${tmdbId}`;
   const d = state.decisions[key];
   if (!d) return { ok: true };
   if (d.action === 'add') {
+    // Undoing an add deletes things in Seerr and Radarr/Sonarr; only allow it
+    // right after the click, never for something that may have downloaded since.
+    if (Date.now() - d.at > UNDO_ADD_MS) throw new SeerrError(409, 'too late to undo this request, manage it in Seerr');
     // Seerr auto-approves admin requests and hands them to Radarr/Sonarr right
     // away, so deleting the request alone would leave the title there.
     if (d.mediaId) {
@@ -410,6 +438,7 @@ function send(res, status, data) {
 }
 
 async function readJson(req) {
+  if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new SeerrError(415, 'expected application/json');
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;

@@ -7,8 +7,8 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 - **Auto-picked feed:** trending, popular, upcoming, and "because you requested…" recommendations based on your Seerr request history, interleaved.
 - **Only things you don't have:** titles already available, requested or being processed are left out.
 - **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
-- **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. It can be installed as a home-screen app.
-- **Undo:** a misclick on Add is undone in Seerr *and* removed from Radarr/Sonarr.
+- **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. Served over HTTPS, it can be installed as a home-screen app.
+- **Undo:** for 10 minutes after a misclick on Add, Undo removes the request from Seerr *and* the title from Radarr/Sonarr.
 - **Tiny:** one Node.js process, no dependencies, no database: decisions live in a JSON file.
 
 ## Quick start
@@ -33,7 +33,14 @@ Then open `http://<host>:8484` and press **Start**. The first tap is needed beca
 
 ### Unraid
 
-Until it's in Community Applications, add the template by hand: Docker tab → **Add Container** → paste `https://raw.githubusercontent.com/TranceGeniK/reelseerr/main/unraid/reelseerr.xml` into **Template**, or copy [`unraid/reelseerr.xml`](unraid/reelseerr.xml) into `/boot/config/plugins/dockerMan/templates-user/`.
+Until it's in Community Applications, add the template by hand from the Unraid terminal:
+
+```sh
+wget -O /boot/config/plugins/dockerMan/templates-user/my-reelseerr.xml \
+  https://raw.githubusercontent.com/TranceGeniK/reelseerr/main/unraid/reelseerr.xml
+```
+
+Then Docker tab → **Add Container** → pick **reelseerr** under *Template*.
 
 ## Configuration
 
