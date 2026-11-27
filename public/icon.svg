@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0b0b10"/>
-  <rect x="96" y="136" width="320" height="240" rx="36" fill="none" stroke="#f1f1f4" stroke-width="28"/>
-  <path d="M228 206v100l86-50z" fill="#22c55e"/>
-  <path d="M150 136l40-56M362 136l-40-56" stroke="#f1f1f4" stroke-width="24" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#g)"/>
+  <rect x="96" y="150" width="320" height="230" rx="36" fill="none" stroke="#fff" stroke-width="28"/>
+  <path d="M226 214v102l88-51z" fill="#fff"/>
+  <path d="M168 150l-34-52M344 150l34-52" stroke="#fff" stroke-width="24" stroke-linecap="round"/>
 </svg>

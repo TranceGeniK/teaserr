@@ -56,6 +56,7 @@ function fillQueue() {
       const fresh = items.filter((i) => !have.has(i.key));
       if (!items.length) exhausted = true;
       queue.push(...fresh);
+      if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
     .catch((e) => toast(`Couldn't load the feed: ${e.message}`, { error: true }))
@@ -404,19 +405,88 @@ const SECTION_BLURB = {
   popular: 'Crowd favourites right now',
   foryou: 'A bit of everything',
 };
+const SECTION_ICON = { trending: '🔥', upcoming: '📅', recommended: '✨', popular: '⭐', foryou: '🎲' };
 
 function renderCards() {
   $('section-cards').replaceChildren(...sections.map((s) => {
     const b = document.createElement('button');
     b.className = 'card';
     b.role = 'radio';
+    b.dataset.section = s.id;
     b.setAttribute('aria-checked', String(s.id === section));
+    const ico = document.createElement('span');
+    ico.className = 'card-ico';
+    ico.textContent = SECTION_ICON[s.id] || '🎬';
     const t = document.createElement('strong');
     t.textContent = s.label;
     const d = document.createElement('span');
+    d.className = 'card-text';
     d.textContent = SECTION_BLURB[s.id] || '';
-    b.append(t, d);
+    b.append(ico, t, d);
     b.onclick = () => switchSection(s.id);
+    return b;
+  }));
+}
+
+// Hero: crossfade the backdrops of the next trailers in the chosen section.
+let heroTimer = null;
+let heroIdx = 0;
+let heroSig = '';
+
+function renderHero() {
+  if (started) return;
+  renderUpNext();
+  const items = queue.filter((i) => i.backdrop).slice(0, 6);
+  const sig = section + '|' + items.map((i) => i.key).join(',');
+  if (sig === heroSig) return; // same images: don't restart the slideshow
+  heroSig = sig;
+  clearInterval(heroTimer);
+  const box = $('hero-imgs');
+  box.replaceChildren(...items.map((it) => {
+    const d = document.createElement('div');
+    d.className = 'hero-img';
+    d.style.backgroundImage = `url("${it.backdrop}")`;
+    return d;
+  }));
+  const label = sections.find((s) => s.id === section)?.label || '';
+  const show = (i) => {
+    heroIdx = i;
+    box.querySelectorAll('.hero-img').forEach((el, j) => el.classList.toggle('on', j === i));
+    const it = items[i];
+    const cap = $('hero-caption');
+    cap.replaceChildren();
+    if (!it) return;
+    const b = document.createElement('b');
+    b.textContent = it.title;
+    cap.append(`${label} · `, b, it.year ? ` (${it.year})` : '');
+  };
+  // Let the first image load before fading it in.
+  requestAnimationFrame(() => show(0));
+  if (items.length > 1) heroTimer = setInterval(() => show((heroIdx + 1) % items.length), 6500);
+}
+
+// "Up next" posters; clicking one starts the feed with that title.
+function renderUpNext() {
+  const items = queue.filter((i) => i.poster).slice(0, 12);
+  $('upnext-title').classList.toggle('hidden', !items.length);
+  $('upnext').replaceChildren(...items.map((it) => {
+    const b = document.createElement('button');
+    b.className = 'poster';
+    b.title = `Start with ${it.title}`;
+    const art = document.createElement('div');
+    art.className = 'art';
+    art.style.backgroundImage = `url("${it.poster}")`;
+    const t = document.createElement('span');
+    t.className = 'p-title';
+    t.textContent = it.title;
+    const y = document.createElement('span');
+    y.className = 'p-year';
+    y.textContent = [it.year, it.mediaType === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · ');
+    b.append(art, t, y);
+    b.onclick = () => {
+      queue = [it, ...queue.filter((q) => q !== it)];
+      $('btn-start').click();
+    };
     return b;
   }));
 }
@@ -505,6 +575,7 @@ $('tour-skip').onclick = finishTour;
 // Must run from a click: browsers only allow sound after a user gesture.
 async function begin() {
   started = true;
+  clearInterval(heroTimer);
   document.body.classList.remove('pre');
   $('landing').classList.add('hidden');
   $('tour').classList.add('hidden');
@@ -547,7 +618,7 @@ $('btn-start').onclick = () => {
     profileInfo = p;
     if (current) renderProfiles(current.item.mediaType);
   }).catch(() => {});
-  // Warm up the first trailers and use the first one as the landing backdrop.
+  // Warm up the first trailers; they also feed the landing hero.
   await fillQueue();
-  if (!started && queue[0]?.backdrop) $('backdrop').style.backgroundImage = `url("${queue[0].backdrop}")`;
+  if (!started) fillQueue(); // a second batch for the "Up next" row
 })();

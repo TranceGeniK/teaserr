@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0b10">
+  <meta name="theme-color" content="#111827">
   <title>Reelseerr</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
@@ -51,16 +51,28 @@
 
   <!-- Landing -->
   <div id="landing" class="overlay">
-    <header class="topbar">
-      <span class="brand"><img src="icon.svg" alt="">Reelseerr</span>
-      <a href="settings.html" class="pill" title="Settings">⚙ Settings</a>
-    </header>
-    <div class="landing-body">
-      <h2>Find your next watch,<br>one trailer at a time.</h2>
-      <p class="lead">Trailers play back to back. Add what you like to Seerr, skip the rest.</p>
+    <section class="hero">
+      <div id="hero-imgs" aria-hidden="true"></div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <header class="topbar">
+        <span class="brand"><img src="icon.svg" alt="">Reelseerr</span>
+        <a href="settings.html" class="pill" title="Settings">⚙ Settings</a>
+      </header>
+      <div class="hero-content">
+        <h2>Find your next watch,<br><span class="gradient-text">one trailer at a time.</span></h2>
+        <p class="lead">Trailers play back to back. Add what you like to Seerr, skip the rest.</p>
+        <div class="hero-cta">
+          <button id="btn-start" class="primary big">▶ Start watching</button>
+          <p id="landing-stats" class="dim"></p>
+        </div>
+      </div>
+      <p id="hero-caption"></p>
+    </section>
+    <div class="landing-main">
+      <h3>Start with</h3>
       <div id="section-cards" class="cards" role="radiogroup" aria-label="Start with"></div>
-      <button id="btn-start" class="primary big">▶ Start watching</button>
-      <p id="landing-stats" class="dim"></p>
+      <h3 id="upnext-title" class="hidden">Up next</h3>
+      <div id="upnext" class="posters"></div>
     </div>
   </div>
 
