@@ -44,7 +44,8 @@ async function options(types, region) {
   if (!optionsCache.has(k)) {
     const p = api(`api/lists/options?types=${types}${region ? `&region=${region}` : ''}`);
     optionsCache.set(k, p);
-    p.catch(() => optionsCache.delete(k));
+    // A failed or incomplete answer (Seerr hiccup) is asked again next time.
+    p.then((o) => { if (o.incomplete?.length) optionsCache.delete(k); }, () => optionsCache.delete(k));
   }
   return optionsCache.get(k);
 }
@@ -56,8 +57,8 @@ const langName = (code, opts) => opts?.languages.find((x) => x.code === code)?.n
 
 function summary(l, opts) {
   const bits = [l.mediaTypes.map((t) => TYPE_LABEL[t]).join(' & ')];
-  const genre = new Map((opts?.genres || []).map((g) => [g.key, g.name]));
-  if (l.genres.length) bits.push(l.genres.map((k) => genre.get(k) || k).join(l.genreMode === 'all' ? ' + ' : ' / '));
+  const genre = new Map((opts?.genres || []).flatMap((g) => [g.key, ...(g.aliases || [])].map((k) => [k, g.name])));
+  if (l.genres.length) bits.push([...new Set(l.genres.map((k) => genre.get(k) || k))].join(l.genreMode === 'all' ? ' + ' : ' / '));
   const y = (d) => d.slice(0, 4);
   if (l.from && l.to) bits.push(y(l.from) === y(l.to) ? y(l.from) : `${y(l.from)}–${y(l.to)}`);
   else if (l.from) bits.push(`since ${y(l.from)}`);
@@ -131,13 +132,19 @@ function setupRange(box) {
     out.textContent = rangeText(r, draft[`${key}Min`], draft[`${key}Max`]);
     box.classList.toggle('set', draft[`${key}Min`] != null || draft[`${key}Max`] != null);
   };
+  const val = (i) => {
+    const v = Number(i.value);
+    return i === lo ? (v <= r.min ? null : v) : v >= r.max ? null : v;
+  };
+  const field = (i) => `${key}${i === lo ? 'Min' : 'Max'}`;
   const read = (moved) => {
+    const other = moved === lo ? hi : lo;
     // Handles don't cross: the one being dragged stops at the other.
-    if (Number(lo.value) > Number(hi.value)) moved.value = (moved === lo ? hi : lo).value;
-    const a = Number(lo.value);
-    const b = Number(hi.value);
-    draft[`${key}Min`] = a <= r.min ? null : a;
-    draft[`${key}Max`] = b >= r.max ? null : b;
+    const met = Number(lo.value) > Number(hi.value);
+    if (met) moved.value = other.value;
+    // Only the moved handle's value changes: the other keeps a saved value the track can't show (a 300 min runtime).
+    draft[field(moved)] = val(moved);
+    if (met) draft[field(other)] = val(other);
     paint();
     changed();
   };
@@ -254,19 +261,26 @@ async function renderType() {
   if (!o.sorts.includes(draft.sort)) draft.sort = 'popular';
   $('sortBy').value = draft.sort;
 
-  draft.genres = draft.genres.filter((k) => o.genres.some((g) => g.key === k));
-  $('genres').replaceChildren(...o.genres.map((g) => toggle(g.name, draft.genres.includes(g.key), (on) => setIn(draft.genres, g.key, on), '', g.only)));
+  // Series-only lists show a merged genre once: its other keys ("adventure", "scifi") still count as that chip.
+  const keysOf = (g) => [g.key, ...(g.aliases || [])];
+  draft.genres = draft.genres.filter((k) => o.genres.some((g) => keysOf(g).includes(k)));
+  $('genres').replaceChildren(...o.genres.map((g) => toggle(g.name, keysOf(g).some((k) => draft.genres.includes(k)), (on) => {
+    if (on) setIn(draft.genres, g.key, true);
+    else for (const k of keysOf(g)) setIn(draft.genres, k, false);
+  }, '', g.only)));
 
+  // What Seerr failed to send this time: keep those picks rather than drop them.
+  const incomplete = new Set(o.incomplete || []);
   $('cert-region').textContent = `(${o.region})`;
-  draft.certifications = draft.certifications.filter((c) => o.certifications.some((x) => x.id === c));
+  if (!incomplete.has('certifications')) draft.certifications = draft.certifications.filter((c) => o.certifications.some((x) => x.id === c));
   $('certifications').replaceChildren(...(o.certifications.length
     ? o.certifications.map((c) => toggle(c.id, draft.certifications.includes(c.id), (on) => setIn(draft.certifications, c.id, on), c.meaning, c.only))
-    : [el('small', { textContent: 'No ratings for this region.' })]));
+    : [el('small', { textContent: incomplete.has('certifications') ? 'Couldn’t load the ratings from Seerr.' : 'No ratings for this region.' })]));
 
   $('region').replaceChildren(...o.regions.map((r) => el('option', { value: r.code, textContent: r.name })));
   $('region').value = o.region;
 
-  draft.providers = draft.providers.filter((id) => o.providers.some((p) => p.id === id));
+  if (!incomplete.has('providers')) draft.providers = draft.providers.filter((id) => o.providers.some((p) => p.id === id));
   renderProviders(o);
 
   if (!types.includes('tv')) draft.status = [];
@@ -421,10 +435,10 @@ async function preview() {
     count.textContent = r.total >= 10000 ? '10,000+ titles match' : r.total === 1 ? '1 title matches' : `${r.total.toLocaleString()} titles match`;
     if (!r.total) count.textContent = 'Nothing matches: loosen a filter.';
     count.classList.toggle('warn', r.total > 0 && r.total < 20);
-    if (r.total > 0 && r.total < 20) count.textContent += '. Fewer once titles without a trailer are left out.';
-    if (r.perType && Object.keys(r.perType).length > 1) {
+    if (r.total && r.perType && Object.keys(r.perType).length > 1) {
       count.textContent += ` (${Object.entries(r.perType).map(([t, n]) => `${n >= 10000 ? '10,000+' : n.toLocaleString()} ${ONLY_LABEL[t]}`).join(', ')})`;
     }
+    if (r.total > 0 && r.total < 20) count.textContent += '. Fewer once titles without a trailer are left out.';
     const why = {
       genres: (t) => `${TYPE_LABEL[t]} are left out: ${draft.genreMode === 'all' ? 'a picked genre doesn’t exist for them' : 'none of the picked genres exist for them'}.`,
       studio: () => 'Series are left out: the studio filter is movies only.',
@@ -471,7 +485,7 @@ $('region').onchange = () => {
   draft.certifications = [];
   renderType();
 };
-$('prov-filter').oninput = async () => renderProviders(await options(draft.mediaTypes.join(','), draft.region));
+$('prov-filter').oninput = () => { if (current) renderProviders(current); }; // the services the form already shows
 
 const iso = (d) => d.toISOString().slice(0, 10);
 $('date-quick').onclick = (e) => {

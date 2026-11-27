@@ -1343,19 +1343,20 @@ async function typeOptions(type, region) {
   const hit = optionsCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return hit.data;
   const plural = type === 'movie' ? 'movies' : 'tv';
-  let partial = false;
-  const soft = (p, empty) => p.catch((e) => { partial = true; log(`list options: ${e.message}`); return empty; });
+  const failed = new Set(); // what Seerr didn't answer: the editor keeps those picks as they are
+  const soft = (p, what, empty) => p.catch((e) => { failed.add(what); log(`list options: ${e.message}`); return empty; });
   const [genres, providers, certs] = await Promise.all([
     seerr('GET', `/genres/${type}`, { query: { language: CFG.language } }),
-    soft(seerr('GET', `/watchproviders/${plural}`, { query: { watchRegion: region } }), []),
-    soft(seerr('GET', `/certifications/${type}`), null),
+    soft(seerr('GET', `/watchproviders/${plural}`, { query: { watchRegion: region } }), 'providers', []),
+    soft(seerr('GET', `/certifications/${type}`), 'certifications', null),
   ]);
   const data = {
     genres: new Map((genres || []).map((g) => [g.id, g.name])),
     providers: providers || [],
     certifications: ((certs?.certifications || certs || {})[region] || []).slice().sort((a, b) => a.order - b.order),
+    failed: [...failed],
   };
-  if (!partial) optionsCache.set(ck, { t: Date.now(), data }); // a hiccup isn't kept for an hour
+  if (!failed.size) optionsCache.set(ck, { t: Date.now(), data }); // a hiccup isn't kept for an hour
   return data;
 }
 
@@ -1393,8 +1394,10 @@ async function listOptions(typesIn, regionIn) {
       if (seenTv.has(g.tv)) continue;
       seenTv.add(g.tv);
     }
-    const nameType = types.length === 1 ? types[0] : g.movie ? 'movie' : 'tv';
-    genres.push({ key: g.key, name: byType[nameType].genres.get(g[nameType]), only: types.length > 1 && has.length === 1 ? has[0] : null });
+    const nameType = has.includes('movie') ? 'movie' : has[0];
+    // Series-only: the other keys of a merged genre ("adventure" for "Action & Adventure") count as this chip.
+    const aliases = types.length === 1 && types[0] === 'tv' ? GENRES.filter((x) => x.tv === g.tv && x.key !== g.key).map((x) => x.key) : [];
+    genres.push({ key: g.key, name: byType[nameType].genres.get(g[nameType]), only: types.length > 1 && has.length === 1 ? has[0] : null, aliases });
   }
   // Services: one tile each, in the region's usual order.
   const prov = new Map();
@@ -1425,6 +1428,7 @@ async function listOptions(typesIn, regionIn) {
     providers: [...prov.values()].sort((a, b) => a.order - b.order),
     certifications: [...certs.values()].sort((a, b) => a.order - b.order).map((c) => ({ ...c, only: types.length > 1 && c.types.length === 1 ? c.types[0] : null })),
     status: types.includes('tv') ? TV_STATUS : [],
+    incomplete: [...new Set(per.flatMap((p) => p.failed))].concat(shared.languages.length ? [] : ['languages'], shared.regions.length ? [] : ['regions']),
   };
 }
 
@@ -1675,7 +1679,7 @@ const server = http.createServer(async (req, res) => {
         defaultSection: CFG.defaultSection,
         laterDays: CFG.laterDays,
         seerrUrl: publicSeerrUrl(),
-        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaTypes: list ? listTypes(list) : undefined })),
+        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaTypes: list ? listTypes(list).filter((t) => CFG.mediaTypes.includes(t)) : undefined })),
         stats: stats(),
         version: VERSION,
       });
