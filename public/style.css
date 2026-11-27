@@ -268,11 +268,21 @@ body.pre #backdrop { display: none; }
   position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
 }
 #empty, #tour {
-  display: grid; place-items: center; text-align: center; padding: 24px;
+  display: flex; text-align: center; padding: 24px;
   background: radial-gradient(ellipse at 50% 30%, rgba(255, 43, 214, 0.18), transparent 60%), var(--bg);
 }
+/* Centered, and still fully reachable by scrolling when taller than the screen. */
+#empty > *, #tour > * { margin: auto; }
+.empty-box { max-width: 100%; }
 #empty h2 { font-size: 30px; margin: 0 0 8px; }
-#empty p { color: var(--dim); margin: 0 0 22px; max-width: 420px; }
+#empty p { color: var(--dim); margin: 0 auto 22px; max-width: 420px; }
+#empty[data-kind="error"] { background: radial-gradient(ellipse at 50% 30%, rgba(255, 59, 92, 0.2), transparent 60%), var(--bg); }
+#empty p#empty-detail {
+  font-size: 12.5px; color: var(--ink-300); overflow-wrap: anywhere; padding: 8px 12px; margin-top: -8px;
+  border: 1px solid color-mix(in srgb, var(--neon-red) 55%, transparent); background: rgba(255, 59, 92, 0.07);
+}
+#empty-retry { margin: 0 0 22px; }
+#empty-foot { display: flex; justify-content: center; gap: 8px; margin-top: 26px; }
 
 .topbar { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 1200px; margin: 0 auto; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; letter-spacing: 0.01em; color: #fff; text-decoration: none; }
@@ -307,6 +317,14 @@ body.pre #backdrop { display: none; }
 .hero .lead { color: var(--ink-300); font-size: 18px; margin: 0; max-width: 560px; }
 .hero-cta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 #landing-stats { margin: 0; font-size: 13px; }
+#landing-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; max-width: 620px; padding: 10px 12px 10px 14px;
+  font-size: 14px; color: var(--ink-100); overflow-wrap: anywhere;
+  border: 1px solid var(--neon-red); border-left-width: 4px; background: color-mix(in srgb, var(--neon-red) 9%, rgba(7, 6, 13, 0.92));
+  box-shadow: 0 0 22px rgba(255, 59, 92, 0.3);
+}
+#landing-note > span { flex: 1 1 240px; min-width: 0; }
+#landing-note b { color: var(--neon-red); }
 #hero-caption {
   position: absolute; right: max(28px, calc((100% - 1200px) / 2)); bottom: 34px; margin: 0; max-width: 40%; text-align: right;
   font-size: 13px; color: var(--ink-300); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);

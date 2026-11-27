@@ -23,7 +23,7 @@ let generation = 0; // bumped on section switch, so stale fetches are ignored
 let emptyTimer = null;
 let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
-let feedFailing = false; // the last fetch came back empty because Seerr failed, not because the section ran dry
+let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
 
 // ------------------------------------------------------------ API
 
@@ -55,15 +55,20 @@ function fillQueue() {
       }
       const have = new Set([...queue, current?.item].filter(Boolean).map((i) => i.key));
       const fresh = items.filter((i) => !have.has(i.key));
-      feedFailing = Boolean(failing);
+      // Empty because Seerr is failing right now, not because the section ran dry.
+      feedError = failing ? "Seerr isn't answering right now." : null;
+      renderLandingNote();
       if (!items.length && !failing) exhausted = true;
       queue.push(...fresh);
       if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
     .catch((e) => {
-      if (gen === generation) feedFailing = true;
-      toast(`Couldn't load the feed: ${e.message}`, { error: true });
+      if (gen !== generation) return;
+      feedError = e.message;
+      // With nothing to play, the "can't load" screen (or the landing page's note) says it and stays.
+      if (started && (current || queue.length)) toast(`Couldn't load more trailers: ${e.message}`, { error: true });
+      renderLandingNote();
     })
     .finally(() => { if (gen === generation) fetching = null; });
   return fetching;
@@ -274,24 +279,46 @@ async function next() {
   if (!queue.length) await fillQueue();
   // A section switch, an undo or the landing page took over while we waited.
   if (seq !== navSeq || !started) return;
-  if (!queue.length) {
-    player?.stopVideo?.();
-    const label = sections.find((s) => s.id === section)?.label || 'this section';
-    $('empty-msg').textContent = feedFailing
-      ? "Seerr isn't answering right now. Trying again in a minute."
-      : `You've seen everything in ${label} for now. Try another section, or come back later.`;
-    $('empty').classList.remove('hidden');
-    // Check again in a while: new titles show up as lists refresh (sooner after a Seerr error).
-    clearTimeout(emptyTimer);
-    emptyTimer = setTimeout(() => {
-      exhausted = false;
-      $('empty').classList.add('hidden');
-      next();
-    }, feedFailing ? 60 * 1000 : 10 * 60 * 1000);
-    return;
-  }
+  if (!queue.length) return showEmpty();
   $('empty').classList.add('hidden');
   show(queue.shift());
+}
+
+// Nothing to play: either the section is used up, or the feed can't be loaded.
+// Two different screens, so a Seerr outage doesn't read as "you've seen it all".
+function showEmpty() {
+  player?.stopVideo?.();
+  const failed = Boolean(feedError);
+  const label = sections.find((s) => s.id === section)?.label || 'this section';
+  const el = $('empty');
+  const wasHidden = el.classList.contains('hidden') || el.dataset.kind !== (failed ? 'error' : 'empty');
+  el.dataset.kind = failed ? 'error' : 'empty';
+  $('empty-title').textContent = failed ? "Can't load trailers" : 'Nothing left for now';
+  $('empty-msg').textContent = failed
+    ? "Reelseerr couldn't get trailers from Seerr. It tries again on its own every minute."
+    : `You've seen everything in ${label} for now. Try another section, or come back later.`;
+  $('empty-detail').textContent = failed ? feedError : '';
+  $('empty-detail').classList.toggle('hidden', !failed);
+  $('empty-tabs').classList.toggle('hidden', failed);
+  const retry = $('empty-retry');
+  retry.classList.toggle('hidden', !failed);
+  retry.disabled = false;
+  retry.textContent = '↻ Try again';
+  el.classList.remove('hidden');
+  if (failed && wasHidden) retry.focus();
+  document.title = 'Reelseerr';
+  // Check again in a while: Seerr comes back, and new titles show up as lists refresh.
+  clearTimeout(emptyTimer);
+  emptyTimer = setTimeout(retryFeed, failed ? 60 * 1000 : 10 * 60 * 1000);
+}
+
+// Keeps the screen up while it checks: next() swaps it for a trailer, or refreshes it.
+function retryFeed() {
+  clearTimeout(emptyTimer);
+  exhausted = false;
+  $('empty-retry').disabled = true;
+  $('empty-retry').textContent = 'Trying…';
+  next();
 }
 
 // ------------------------------------------------------------ sections
@@ -300,11 +327,13 @@ function renderTabs() {
   // Same buttons in the tab bar and in the "nothing left" screen that covers it.
   for (const nav of [$('tabs'), $('empty-tabs')]) {
     const keep = nav.id === 'tabs' ? [$('home-link')] : []; // the logo stays first
-    nav.replaceChildren(...keep, ...sections.map((s, i) => {
+    // "Nothing left" only offers the other sections.
+    const list = nav.id === 'tabs' ? sections : sections.filter((s) => s.id !== section);
+    nav.replaceChildren(...keep, ...list.map((s) => {
       const b = document.createElement('button');
       b.textContent = s.label;
       b.role = 'tab';
-      b.title = `${s.label} (${i + 1})`;
+      b.title = `${s.label} (${sections.indexOf(s) + 1})`;
       b.setAttribute('aria-selected', String(s.id === section));
       b.onclick = () => switchSection(s.id);
       return b;
@@ -494,6 +523,14 @@ $('btn-skip').onclick = () => decide('skip');
 $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
 $('toast-undo').onclick = undo;
+$('empty-retry').onclick = retryFeed;
+$('landing-retry').onclick = async () => {
+  $('landing-retry').disabled = true;
+  exhausted = false;
+  await fillQueue();
+  $('landing-retry').disabled = false;
+  if (!feedError && !started) prefetchSections();
+};
 $('mute').onclick = () => setMuted(!muted);
 $('overview').onclick = (e) => {
   const ov = e.currentTarget;
@@ -685,6 +722,12 @@ function renderUpNext() {
   }));
 }
 
+// Landing page: say so, and keep saying so, when the feed can't be loaded.
+function renderLandingNote() {
+  $('landing-note').classList.toggle('hidden', !feedError || queue.length > 0); // with trailers ready, Start still works
+  $('landing-note-msg').textContent = feedError || '';
+}
+
 function renderStats(st) {
   if (!st) return;
   const parts = [];
@@ -851,7 +894,7 @@ window.addEventListener('popstate', () => {
   if (!started) begin({ route: r });
 });
 
-$('home').onclick = $('home-link').onclick = (e) => {
+$('home').onclick = $('home-link').onclick = $('empty-home').onclick = (e) => {
   e.preventDefault();
   setRoute('#/', true);
   goLanding();

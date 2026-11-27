@@ -72,6 +72,10 @@
           <button id="btn-start" class="primary big">▶ Start watching</button>
           <p id="landing-stats" class="dim"></p>
         </div>
+        <p id="landing-note" class="hidden" role="alert">
+          <span><b>Can't load trailers.</b> <span id="landing-note-msg"></span></span>
+          <button id="landing-retry" class="pill">↻ Try again</button>
+        </p>
       </div>
       <p id="hero-caption"></p>
     </section>
@@ -96,10 +100,16 @@
   </div>
 
   <div id="empty" class="overlay hidden">
-    <div>
-      <h2>Nothing left for now</h2>
+    <div class="empty-box">
+      <h2 id="empty-title">Nothing left for now</h2>
       <p id="empty-msg"></p>
+      <p id="empty-detail" class="hidden"></p>
+      <button id="empty-retry" class="primary hidden">↻ Try again</button>
       <div id="empty-tabs"></div>
+      <div id="empty-foot">
+        <a href="#/" id="empty-home" class="pill">⌂ Home</a>
+        <a href="settings.html" class="pill">⚙ Settings</a>
+      </div>
     </div>
   </div>
 
