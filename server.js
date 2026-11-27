@@ -443,7 +443,8 @@ function normalizeList(raw) {
   const date = (v, what) => {
     if (!v) return '';
     const d = String(v);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw bad(`${what} must be a date like 2024-01-31`);
+    // Round trip: Date.parse() takes 2024-02-31 and rolls it over.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d) throw bad(`${what} must be a date like 2024-01-31`);
     return d;
   };
   const range = (lo, hi, what) => {
@@ -825,7 +826,11 @@ async function buildFeed(sec, n, exclude) {
       // Built one too many: they're already off the source lists and reserved,
       // so keep them ready instead of losing them until the section resets.
       // Otherwise settings reset the feeds: served was cleared, nothing to give back.
-      else if (gen === feedGeneration) sec.ready.push(it);
+      // A list edited or deleted meanwhile: free them for the other sections.
+      else if (gen === feedGeneration) {
+        if (sec.dead) served.delete(it.key);
+        else sec.ready.push(it);
+      }
     }
     if (gen !== feedGeneration) break; // settings reset the feeds meanwhile
     if (failed.length) {
@@ -870,7 +875,7 @@ function chain(sec, fn) {
 }
 
 function topUp(sec) {
-  if (!configured() || sec.topping) return;
+  if (!configured() || sec.topping || sec.dead) return;
   sec.topping = true;
   let gen = feedGeneration;
   chain(sec, async () => {
@@ -880,8 +885,9 @@ function topUp(sec) {
     const items = await buildFeed(sec, need, new Set());
     // Settings changed meanwhile: drop them (served was cleared with the reset,
     // deleting now could free a fresh build's reservation of the same title).
+    if (gen !== feedGeneration) return;
     if (sec.dead) for (const it of items) served.delete(it.key); // list edited or deleted meanwhile
-    else if (gen === feedGeneration) sec.ready.push(...items);
+    else sec.ready.push(...items);
   }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
     .finally(() => {
       sec.topping = false;
@@ -1158,6 +1164,7 @@ function resetFeeds() {
   }
   detailsCache.clear();
   ratingsCache.clear();
+  optionsCache.clear(); // the lists editor's genres, services and ratings
   served.clear();
   handedOut.clear();
   warmAll();
@@ -1207,6 +1214,18 @@ async function writeJsonFile(file, data) {
 let listsSaving = Promise.resolve();
 const saveLists = () => (listsSaving = listsSaving.catch(() => {}).then(() => writeJsonFile(LISTS_FILE, lists)));
 
+// Not saved: keep the lists as they were, so they match lists.json and the sections.
+async function commitLists(next) {
+  const prev = lists;
+  lists = next;
+  try {
+    await saveLists();
+  } catch (e) {
+    if (lists === next) lists = prev;
+    throw e;
+  }
+}
+
 // A list's section starts over on its new filters. Only that section: the
 // rest of the feed (and the title on screen, and its undo) stays as it was.
 function dropSection(id) {
@@ -1224,8 +1243,7 @@ async function putList(raw) {
   const next = [...lists];
   if (i < 0) next.push(l);
   else next[i] = l;
-  lists = next;
-  await saveLists();
+  await commitLists(next);
   const def = listDef(l);
   dropSection(def.id);
   sections.set(def.id, makeSection(def)); // same key: an edited list keeps its place
@@ -1236,8 +1254,7 @@ async function putList(raw) {
 async function deleteList(id) {
   const l = lists.find((x) => x.id === id);
   if (!l) throw Object.assign(new Error('No such list'), { status: 404 });
-  lists = lists.filter((x) => x !== l);
-  await saveLists();
+  await commitLists(lists.filter((x) => x !== l));
   const secId = listDef(l).id;
   dropSection(secId);
   sections.delete(secId);

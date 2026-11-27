@@ -79,9 +79,12 @@ async function renderRows() {
   if (!lists.length) {
     box.replaceChildren(el('p', { className: 'empty-lists dim', textContent: 'No lists yet. Start one: pick a genre, a decade, a streaming service, and Reelseerr plays its trailers.' }));
   } else {
+    // Services are per region: each list's names come from the region it was built for.
     const byType = {};
-    await Promise.all(['movie', 'tv'].map(async (t) => {
-      try { byType[t] = await options(t); } catch { /* names fall back to ids */ }
+    const keyOf = (l) => `${l.mediaType}:${l.region || ''}`;
+    await Promise.all([...new Set(lists.map(keyOf))].map(async (k) => {
+      const [t, region] = k.split(':');
+      try { byType[k] = await options(t, region); } catch { /* names fall back to ids */ }
     }));
     box.replaceChildren(...lists.map((l) => {
       const watch = el('a', { className: 'pill', href: `./#/watch/list-${l.id}`, textContent: '▶ Watch' });
@@ -89,7 +92,7 @@ async function renderRows() {
       return el('div', { className: 'list-row' },
         el('div', { className: 'list-main' },
           el('strong', { textContent: l.name }),
-          el('span', { className: 'dim small', textContent: summary(l, byType[l.mediaType]) })),
+          el('span', { className: 'dim small', textContent: summary(l, byType[keyOf(l)]) })),
         el('div', { className: 'row tight' }, watch, edit));
     }));
   }
@@ -109,7 +112,6 @@ const NUMS = ['runtimeMin', 'runtimeMax', 'scoreMin', 'scoreMax', 'votesMin'];
 
 async function openEditor(list) {
   draft = structuredClone(list || blank());
-  saved = JSON.stringify(draft);
   $('lists-home').classList.add('hidden');
   $('editor').classList.remove('hidden');
   $('ed-title').textContent = list ? `Edit “${list.name}”` : 'New list';
@@ -124,6 +126,8 @@ async function openEditor(list) {
   document.querySelector(`input[name="genreMode"][value="${draft.genreMode}"]`).checked = true;
   $('prov-filter').value = '';
   await renderType();
+  // After renderType(): it fills in the region and drops what no longer applies.
+  if (draft) saved = JSON.stringify(draft);
   window.scrollTo(0, 0);
   if (!list) $('name').focus();
 }
@@ -161,14 +165,16 @@ async function renderType() {
   $('studio-field').classList.toggle('hidden', !movie);
   $('kw-title').textContent = movie ? 'Keywords & studio' : 'Keywords';
   $('status-group').classList.toggle('hidden', movie);
+  const { mediaType, region } = draft;
   let o;
   try {
-    o = await options(draft.mediaType, draft.region);
+    o = await options(mediaType, region);
   } catch (e) {
-    status($('save-result'), `Couldn't load Seerr's filters: ${e.message}`, 'err');
+    if (draft?.mediaType === mediaType && draft.region === region) status($('save-result'), `Couldn't load Seerr's filters: ${e.message}`, 'err');
     return;
   }
-  if (!draft) return;
+  // Switched type or region meanwhile: the later call renders its own options.
+  if (!draft || draft.mediaType !== mediaType || draft.region !== region) return;
   if (!draft.region) draft.region = o.region;
 
   $('sortBy').replaceChildren(...o.sorts.map((s) => el('option', { value: s, textContent: SORT_LABEL[s] || s })));
@@ -200,13 +206,13 @@ async function renderType() {
   changed();
 }
 
-function renderProviders(o) {
+function renderProviders(o, all = false) {
   const q = $('prov-filter').value.trim().toLowerCase();
   // Picked services first, then the region's usual order.
   const list = o.providers
     .filter((p) => !q || p.name.toLowerCase().includes(q) || draft.providers.includes(p.id))
     .sort((a, b) => Number(draft.providers.includes(b.id)) - Number(draft.providers.includes(a.id)));
-  const shown = q ? list : list.slice(0, Math.max(24, draft.providers.length));
+  const shown = q || all ? list : list.slice(0, Math.max(24, draft.providers.length));
   const grid = $('providers');
   grid.replaceChildren(...shown.map((p) => {
     const b = toggle('', draft.providers.includes(p.id), (on) => setIn(draft.providers, p.id, on), p.name);
@@ -216,10 +222,10 @@ function renderProviders(o) {
     else b.textContent = p.name;
     return b;
   }));
-  if (!q && list.length > shown.length) {
+  if (list.length > shown.length) {
     grid.append(el('button', {
       type: 'button', className: 'pill more', textContent: `+${list.length - shown.length} more`,
-      onclick: () => { $('prov-filter').value = ' '; renderProviders(o); $('prov-filter').value = ''; },
+      onclick: () => renderProviders(o, true),
     }));
   }
   if (!shown.length) grid.append(el('small', { textContent: 'No service by that name here.' }));
