@@ -32,7 +32,7 @@ async function api(path, body) {
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
     : undefined);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -57,9 +57,9 @@ function fillQueue() {
       const fresh = items.filter((i) => !have.has(i.key));
       // Empty because Seerr is failing right now, not because the section ran dry.
       feedError = failing ? "Seerr isn't answering right now." : null;
-      renderLandingNote();
       if (!items.length && !failing) exhausted = true;
       queue.push(...fresh);
+      renderLandingNote(); // after the push: it hides once trailers are ready
       if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
@@ -273,7 +273,7 @@ function renderProviders(item) {
 async function show(item) {
   navSeq += 1; // a next() still waiting for the feed must not replace this title
   clearTimeout(emptyTimer);
-  $('empty').classList.add('hidden');
+  hideEmpty();
   current = { item, vi: 0 };
   render(item);
   setRoute(routeFor(item), false);
@@ -291,14 +291,16 @@ async function next() {
   clearTimeout(stallTimer);
   current = null;
   if (!queue.length) {
-    setLoading(true);
-    player?.pauseVideo?.(); // the title just decided on shouldn't play on while we wait
+    if (started) {
+      setLoading(true);
+      player?.pauseVideo?.(); // the title just decided on shouldn't play on while we wait
+    }
     await fillQueue();
   }
   // A section switch, an undo or the landing page took over while we waited.
   if (seq !== navSeq || !started) return;
   if (!queue.length) return showEmpty();
-  $('empty').classList.add('hidden');
+  hideEmpty();
   show(queue.shift());
 }
 
@@ -322,12 +324,21 @@ function showEmpty() {
   const retry = $('empty-retry');
   retry.classList.toggle('hidden', !failed);
   retry.textContent = '↻ Try again';
+  if (!failed && document.activeElement === retry) retry.blur(); // hidden now: Space must not press it
   el.classList.remove('hidden');
   if (failed && wasHidden) retry.focus();
   document.title = 'Reelseerr';
   // Check again in a while: Seerr comes back, and new titles show up as lists refresh.
   clearTimeout(emptyTimer);
   emptyTimer = setTimeout(retryFeed, failed ? 60 * 1000 : 10 * 60 * 1000);
+}
+
+// Focus must not stay on a hidden Try again: Space would then press it (and
+// skip the trailer that just started) instead of pausing.
+function hideEmpty() {
+  const el = $('empty');
+  if (el.contains(document.activeElement)) document.activeElement.blur();
+  el.classList.add('hidden');
 }
 
 // Keeps the screen up while it checks: next() swaps it for a trailer, or refreshes it.
@@ -410,6 +421,7 @@ async function prefetchSections() {
       if (s.id === section) {
         const have = new Set(queue.map((i) => i.key));
         queue.push(...items.filter((i) => !have.has(i.key)));
+        renderLandingNote();
         renderHero();
       } else {
         parked[s.id] = (parked[s.id] || []).concat(items);
@@ -502,7 +514,9 @@ function decide(action) {
 
 async function undo() {
   if (!lastAction) return;
-  const { item } = lastAction;
+  const last = lastAction;
+  const { item } = last;
+  const seq = decideSeq;
   setLastAction(null);
   try {
     await api('api/undo', { mediaType: item.mediaType, tmdbId: item.tmdbId });
@@ -516,6 +530,9 @@ async function undo() {
     if (current) queue.unshift(current.item);
     show(item);
   } catch (e) {
+    // Network or Seerr hiccup: keep it undoable (Undo button, ←) unless a newer
+    // choice took over meanwhile. A refusal (too late) stays final.
+    if ((!e.status || e.status >= 500) && seq === decideSeq && !lastAction) setLastAction(last);
     toast(`Couldn't undo: ${e.message}`, { error: true });
   }
 }
@@ -565,7 +582,7 @@ $('empty-retry').onclick = retryFeed;
 // On that screen Space presses the focused button (Try again, a section): there's nothing to pause.
 for (const ev of ['keydown', 'keyup']) {
   $('empty').addEventListener(ev, (e) => {
-    if (e.key === ' ') e.stopPropagation();
+    if (e.key === ' ' && !$('empty').classList.contains('hidden')) e.stopPropagation();
   });
 }
 $('landing-retry').onclick = async () => {
@@ -868,7 +885,7 @@ async function begin({ route = null } = {}) {
   document.body.classList.remove('pre');
   $('landing').classList.add('hidden');
   $('tour').classList.add('hidden');
-  $('empty').classList.add('hidden');
+  hideEmpty();
   setMuted(muted);
   const activated = navigator.userActivation ? navigator.userActivation.hasBeenActive : !route;
   if (!activated) {
@@ -899,8 +916,9 @@ function goLanding() {
     queue.unshift(current.item); // still undecided: keep it first in line
     current = null;
   }
+  renderLandingNote(); // with that title ready, Start works: no "can't load" alert
   document.body.classList.add('pre');
-  $('empty').classList.add('hidden');
+  hideEmpty();
   $('landing').classList.remove('hidden');
   document.title = 'Reelseerr';
   heroSig = '';
