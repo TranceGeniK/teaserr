@@ -43,11 +43,29 @@ function render(item) {
   requestAnimationFrame(fitOverview);
   const poster = $('poster');
   if (item.poster) { poster.src = item.poster; poster.hidden = false; } else { poster.removeAttribute('src'); poster.hidden = true; }
+  renderCast(item);
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
   $('info').scrollTop = 0;
   document.title = `${item.title} · Reelseerr`;
+}
+
+// Photo, name and role; fitOverview() decides whether there's room for the row.
+function renderCast(item) {
+  $('cast').replaceChildren(...(item.cast || []).map((p) => {
+    const li = document.createElement('li');
+    const a = Object.assign(document.createElement('a'), { href: p.url, target: '_blank', rel: 'noopener', title: p.character ? `${p.name} as ${p.character}` : p.name });
+    const face = document.createElement(p.photo ? 'img' : 'span');
+    face.className = 'face';
+    if (p.photo) Object.assign(face, { src: p.photo, alt: '', loading: 'lazy' });
+    else face.textContent = p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('');
+    const name = Object.assign(document.createElement('b'), { textContent: p.name });
+    const role = Object.assign(document.createElement('span'), { textContent: p.character });
+    a.append(face, name, role);
+    li.append(a);
+    return li;
+  }));
 }
 
 const RATING_ICON = { tmdb: 'TMDB', imdb: 'IMDb', rt: '🍅', rta: '🍿' };

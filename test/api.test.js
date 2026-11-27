@@ -234,6 +234,11 @@ async function rights(admin, alice) {
   // Seerr's statuses: 6 is blocklisted (not wanted), 7 is deleted (wanted again)
   assert.equal((await alice.api('/api/item?key=movie:1016')).data.status, 6);
   assert.equal((await alice.api('/api/item?key=movie:1017')).data.status, null);
+  // Cast: billing order, at most 8, TMDB photo URL or null.
+  const cast = (await alice.api('/api/item?key=movie:1017')).data.cast;
+  assert.equal(cast.length, 8);
+  assert.deepEqual(cast[0], { name: 'Actor 0', character: 'Role 0', photo: 'https://image.tmdb.org/t/p/w185/p0.jpg', url: 'https://www.themoviedb.org/person/100' });
+  assert.equal(cast[1].photo, null);
 }
 
 async function perPerson(admin, alice) {

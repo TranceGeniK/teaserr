@@ -37,6 +37,9 @@ $('overview').onclick = (e) => {
   ov.classList.toggle('open');
   ov.classList.toggle('clamped', !ov.classList.contains('open'));
   ov.title = ov.classList.contains('open') ? 'Show less' : 'Read more';
+  // Open, the column scrolls: the cast can come along. Closed, it's fitted again.
+  if (ov.classList.contains('open') && DESKTOP.matches) $('cast').hidden = !$('cast').children.length;
+  else queueFit();
 };
 $('overview').onkeydown = (e) => {
   if (e.key === 'Enter') e.currentTarget.click();
@@ -48,18 +51,34 @@ $('section-select').onchange = (e) => {
 
 // Desktop: the description gets as many lines as the column has room for.
 const DESKTOP = matchMedia('(min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px)');
+// Description lines that fit in the column under everything else.
+function roomForOverview(ov, line) {
+  const info = $('info');
+  // Room left under the last line of the details (scrollHeight never goes below the box).
+  const end = $('seerr-link').getBoundingClientRect().bottom;
+  const spare = info.getBoundingClientRect().top + info.clientHeight - end - 2;
+  return Math.round(ov.offsetHeight / line) + Math.floor(spare / line);
+}
+
+// Cast first; it goes when the description would be left with fewer than
+// CAST_MIN_LINES (or than all of it, when it's shorter).
+const CAST_MIN_LINES = 5;
+function fitDesktop(ov) {
+  const line = parseFloat(getComputedStyle(ov).lineHeight) || 24;
+  const cast = $('cast');
+  cast.hidden = !cast.children.length;
+  let lines = roomForOverview(ov, line);
+  if (!cast.hidden && lines < Math.min(CAST_MIN_LINES, Math.ceil(ov.scrollHeight / line))) {
+    cast.hidden = true;
+    lines = roomForOverview(ov, line);
+  }
+  ov.style.webkitLineClamp = String(Math.max(2, Math.min(40, lines)));
+}
+
 function fitOverview() {
   const ov = $('overview');
-  const info = $('info');
-  if (DESKTOP.matches && !ov.classList.contains('open') && info.clientHeight) {
-    const line = parseFloat(getComputedStyle(ov).lineHeight) || 24;
-    // Room left under the last line of the details (scrollHeight never goes below the box).
-    const box = info.getBoundingClientRect();
-    const end = $('seerr-link').getBoundingClientRect().bottom;
-    const spare = box.top + info.clientHeight - end - 2;
-    const lines = Math.round(ov.offsetHeight / line) + Math.floor(spare / line);
-    ov.style.webkitLineClamp = String(Math.max(2, Math.min(40, lines)));
-  } else if (!DESKTOP.matches) ov.style.webkitLineClamp = '';
+  if (DESKTOP.matches && !ov.classList.contains('open') && $('info').clientHeight) fitDesktop(ov);
+  else if (!DESKTOP.matches) { ov.style.webkitLineClamp = ''; $('cast').hidden = true; }
   const clamped = !ov.classList.contains('open') && ov.scrollHeight > ov.clientHeight + 2;
   ov.classList.toggle('clamped', clamped);
   // Reachable with Tab only when there's more to read (Enter opens it).

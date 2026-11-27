@@ -7,6 +7,8 @@ const calls = [];
 const PREEXISTING = new Set([1005]); // already in Radarr: undo must only take the request back
 const STATUS = { 1016: 6, 1017: 7 }; // blocklisted, deleted
 const NO_SEASONS = new Set([3009]); // every season already requested: 202, nothing created
+// Ten billed actors; the second has no photo.
+const CAST = Array.from({ length: 10 }, (_, i) => ({ id: 100 + i, name: `Actor ${i}`, character: `Role ${i}`, profilePath: i === 1 ? null : `/p${i}.jpg`, order: i }));
 // Seerr accounts: permissions 2 = admin, 32 = may request, 8192 = advanced requests.
 const USERS = {
   1: { id: 1, displayName: 'Admin', email: 'admin@mock', password: 'pw', permissions: 2 },
@@ -99,7 +101,7 @@ http.createServer((req, res) => {
       const mediaInfo = PREEXISTING.has(id) ? { id: 7000 + id, status: 1, externalServiceId: 55, requests: [] }
         : STATUS[id] ? { id: 7000 + id, status: STATUS[id], requests: [] }
           : own.length ? { id: 7000 + id, status: 2, requests: own } : undefined;
-      return send(res, 200, { id, title: `T${id}`, name: `T${id}`, releaseDate: '2025-01-01', firstAirDate: '2025-01-01', overview: 'x', genres: [], mediaInfo, relatedVideos: [{ site: 'YouTube', key: `k${id}`, type: 'Trailer', size: 1080 }] });
+      return send(res, 200, { id, title: `T${id}`, name: `T${id}`, releaseDate: '2025-01-01', firstAirDate: '2025-01-01', overview: 'x', genres: [], mediaInfo, credits: { cast: CAST }, relatedVideos: [{ site: 'YouTube', key: `k${id}`, type: 'Trailer', size: 1080 }] });
     }
     if (/ratings/.test(p)) return send(res, 404, {});
     if (/recommendations/.test(p)) return send(res, 200, { results: [] });
