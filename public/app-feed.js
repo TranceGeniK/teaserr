@@ -75,7 +75,7 @@ function ambilight(item) {
   const src = ambSrc(item);
   const [a, b] = $('amb').children;
   const [on, off] = a.classList.contains('on') ? [a, b] : [b, a];
-  if (on.dataset.src === (src || '')) return;
+  if (on.classList.contains('on') && on.dataset.src === (src || '')) return;
   off.dataset.src = src || '';
   off.style.backgroundImage = src ? `url("${src}")` : 'none';
   off.classList.toggle('on', Boolean(src));

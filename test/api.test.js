@@ -77,16 +77,23 @@ async function setup(admin, alice, srv) {
   assert.equal(r.data.configured, false);
   assert.equal((await admin.api('/api/feed?section=trending')).status, 503);
 
-  // Until it's connected, setup needs the one-time code from the server's log
-  r = await admin.api('/api/settings');
-  assert.equal(r.status, 401);
-  assert.equal(r.data.setupCode, true);
-  assert.equal(r.data.signin, undefined);
+  // Until it's connected, every route but the public ones needs the setup code
+  // from the server's log (those that need Seerr say it isn't connected)
+  process.env.CONFIG_DIR = cfg;
+  const { ROUTES } = require('../lib/routes');
+  for (const route of ROUTES.filter((x) => x.access !== 'public')) {
+    r = await admin.api(route.path, route.method === 'POST' ? {} : undefined, route.method);
+    assert.equal(r.status, route.seerr ? 503 : 401, `${route.method} ${route.path} before setup: ${r.status}`);
+    if (!route.seerr) assert.equal(r.data.setupCode, true, route.path);
+    assert.equal(r.data.signin, undefined);
+  }
   assert.equal((await admin.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email: 'admin@mock', password: 'pw' })).status, 401);
   assert.equal((await admin.api('/api/setup/unlock', { code: 'WRONG-CODE' })).status, 403);
   const code = /setup code: (\S+)/i.exec(srv.log)?.[1];
   assert.ok(code, 'the setup code is in the log');
   for (const c of [admin, alice]) assert.equal((await c.api('/api/setup/unlock', { code })).status, 200);
+  // Unlocked, but nobody is signed in yet: routes that need Seerr still say it isn't connected
+  assert.equal((await admin.api('/api/profiles')).status, 503);
 
   // Connecting: a wrong password and a non-admin are turned away
   const signin = (c, email, password) => c.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email, password });
@@ -114,7 +121,6 @@ async function setup(admin, alice, srv) {
 
 async function gate(admin, alice) {
   // Signed out: every route but the public ones says "sign in"
-  process.env.CONFIG_DIR = cfg;
   const { ROUTES } = require('../lib/routes');
   const nobody = client();
   for (const r of ROUTES.filter((x) => x.access !== 'public')) {
@@ -128,6 +134,16 @@ async function gate(admin, alice) {
   assert.equal((await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'no' })).status, 400);
   let r = await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
   assert.deepEqual(r.data.user, { id: 2, name: 'Alice', admin: false });
+  // Seerr opens a session but can't say whose: the sign-in fails, and that Seerr session is closed
+  for (const mode of ['error', 'drop']) {
+    await fetch(`${seerr}/_fail?what=me&on=1&mode=${mode}`);
+    const n = (await calls()).length;
+    r = await client().api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
+    await fetch(`${seerr}/_fail?what=me&on=0`);
+    assert.equal(r.status, 400, `${mode}: ${JSON.stringify(r.data)}`);
+    assert.match(r.data.error, /couldn't say who you are/);
+    assert.ok(said(await callsSince(n)).includes('POST /auth/logout'), `${mode}: the Seerr session was left open`);
+  }
   const keyed = client();
   assert.equal((await keyed.api('/api/auth/signin', { method: 'apikey', apiKey: 'wrong-key' })).status, 400);
   r = await keyed.api('/api/auth/signin', { method: 'apikey', apiKey: 'secret-key' });
@@ -139,6 +155,8 @@ async function gate(admin, alice) {
     assert.equal((await alice.api(p, body)).status, 403, p);
   }
   assert.equal((await alice.api('/api/seerr/users')).status, 403);
+  // Anyone may read the list options: the lists page names genres and services with them
+  assert.equal((await alice.api('/api/lists/options?types=movie&region=US')).status, 200);
   assert.equal((await alice.api('/api/settings')).status, 200);
 
   // Signing out ends that browser's session only
@@ -221,6 +239,12 @@ async function rights(admin, alice) {
   n = (await calls()).length;
   assert.equal((await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1015, action: 'add', title: 'x', profileId: 2 })).status, 200);
   assert.equal((await callsSince(n))[0].body.profileId, 2);
+  // Her admin takes the permission away: her next profile pick is refused at once, not within the hour
+  await fetch(`${seerr}/_perms?uid=4&p=32`);
+  n = (await calls()).length;
+  r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1004, action: 'add', title: 'x', profileId: 2 });
+  assert.equal(r.status, 403, JSON.stringify(r.data));
+  assert.equal((await callsSince(n)).length, 0);
 
   // A title is a short line of text: anything else is refused, a long one is cut
   const deep = '['.repeat(20000) + ']'.repeat(20000);
@@ -293,7 +317,14 @@ async function main() {
   // a history from before per-person history goes to the API key's owner.
   await admin.act('tv:3001', 'skip');
   await admin.act('movie:1002', 'add');
+  const older = client(); // a sign-in from before permissions were kept: dropped at the next start
+  await older.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
   await stop(srv);
+  const sessionsFile = path.join(cfg, 'sessions.json');
+  const saved = JSON.parse(fs.readFileSync(sessionsFile, 'utf8'));
+  const newest = Object.values(saved).filter((x) => x.uid === 2).sort((a, b) => b.created - a.created)[0];
+  delete newest.perms;
+  fs.writeFileSync(sessionsFile, JSON.stringify(saved));
   const file = path.join(cfg, 'state.json');
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   const decisions = state.users['1'].decisions;
@@ -305,6 +336,8 @@ async function main() {
   srv = await startServer();
   await sleep(500);
   assert.deepEqual((await admin.api('/api/stats')).data, { add: 2, skip: 1, later: 1, unplayable: 0 });
+  assert.equal((await older.api('/api/stats')).status, 401);
+  assert.ok(!Object.values(JSON.parse(fs.readFileSync(sessionsFile, 'utf8'))).some((x) => x.perms === undefined), 'a session without permissions is still in the file');
   assert.equal((await alice.api('/api/stats')).data.later, 0);
   let n = (await calls()).length;
   const r = await admin.undo('movie:1002');

@@ -9,14 +9,20 @@ process.env.CONFIG_DIR = dir;
 const { writeJsonFile } = require('../lib/config');
 
 (async () => {
-  // Two saves of one file at once (a settings save and a list delete): one
-  // whole file wins, never a mix of both or a failed rename.
+  // Two saves of one file at once (a settings save and a list delete): the
+  // later call wins, whole, never the earlier one or a mix of both.
   const file = path.join(dir, 'settings.json');
   const long = { a: 'x'.repeat(200000) };
   const short = { b: 1 };
-  await Promise.all([writeJsonFile(file, long), writeJsonFile(file, short), writeJsonFile(file, long)]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), long);
+  for (let i = 0; i < 20; i++) {
+    await Promise.all([writeJsonFile(file, long), writeJsonFile(file, short)]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), short, `round ${i}: the earlier save won`);
+  }
   assert.deepEqual(fs.readdirSync(dir), ['settings.json'], 'no temporary file left');
+  // A write that fails leaves no temporary file behind (it may hold the API key)
+  fs.mkdirSync(path.join(dir, 'taken'));
+  await assert.rejects(writeJsonFile(path.join(dir, 'taken'), short));
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['settings.json', 'taken'], 'a failed write left its temporary file');
   console.log('unit test: all passed');
 })().catch((e) => {
   console.error('unit test FAILED:', e.message);

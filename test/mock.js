@@ -17,7 +17,7 @@ const USERS = {
   4: { id: 4, displayName: 'Carol', email: 'carol@mock', password: 'pw', permissions: 32 | 8192 },
 };
 const requests = []; // { id, mediaId } of the requests made, until deleted
-const fail = { mediaFile: false, service: false }; // GET /_fail?what=mediaFile|service&on=1
+const fail = { mediaFile: false, service: false, me: false }; // GET /_fail?what=mediaFile|service|me&on=1[&mode=drop]
 const API_KEY = 'mock-key';
 // GET /_expire?uid=2 ends that user's sessions, as Seerr does after 30 days.
 const expired = new Set();
@@ -41,7 +41,12 @@ http.createServer((req, res) => {
     if (p === '/_calls') return send(res, 200, calls);
     if (p === '/_fail') {
       const q = new URL(req.url, 'http://x').searchParams;
-      fail[q.get('what')] = q.get('on') === '1';
+      fail[q.get('what')] = q.get('on') === '1' && (q.get('mode') || true);
+      return send(res, 200, {});
+    }
+    if (p === '/_perms') { // GET /_perms?uid=4&p=32: an admin changes that user's permissions
+      const q = new URL(req.url, 'http://x').searchParams;
+      USERS[q.get('uid')].permissions = Number(q.get('p'));
       return send(res, 200, {});
     }
     if (p === '/_expire') {
@@ -66,6 +71,7 @@ http.createServer((req, res) => {
     }
     if (p === '/auth/logout') return send(res, 200, { status: 'ok' });
     const denied = () => send(res, 403, { status: 403, error: 'You do not have permission to access this endpoint' });
+    if (p === '/auth/me' && fail.me) return fail.me === 'drop' ? req.socket.destroy() : send(res, 500, { message: 'boom' });
     if (p === '/auth/me') return who ? send(res, 200, publicUser(who)) : asKey ? send(res, 200, publicUser(USERS[1])) : denied();
     const um = /^\/user\/(\d+)$/.exec(p);
     if (um) return !asKey ? denied() : USERS[um[1]] ? send(res, 200, publicUser(USERS[um[1]])) : send(res, 404, { message: 'User not found.' });
@@ -103,6 +109,7 @@ http.createServer((req, res) => {
           : own.length ? { id: 7000 + id, status: 2, requests: own } : undefined;
       return send(res, 200, { id, title: `T${id}`, name: `T${id}`, releaseDate: '2025-01-01', firstAirDate: '2025-01-01', overview: 'x', genres: [], mediaInfo, credits: { cast: CAST }, relatedVideos: [{ site: 'YouTube', key: `k${id}`, type: 'Trailer', size: 1080 }] });
     }
+    if (/^\/genres\/(movie|tv)$/.test(p)) return send(res, 200, [{ id: 28, name: 'Action' }, { id: 35, name: 'Comedy' }]);
     if (/ratings/.test(p)) return send(res, 404, {});
     if (/recommendations/.test(p)) return send(res, 200, { results: [] });
     send(res, 404, {});

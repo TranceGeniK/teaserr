@@ -1149,6 +1149,7 @@ a.card { text-decoration: none; color: inherit; }
    Transforms and opacity only, so it stays smooth on big screens. The opt-in is also inline
    in each page's head (see the .html files). */
 @view-transition { navigation: auto; }
+::view-transition { pointer-events: none; } /* clicks during a swap reach the page, not the overlay */
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 @media (prefers-reduced-motion: no-preference) {
   /* The logo (icon + name) glides between the left-hand headers: landing, settings,

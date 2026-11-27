@@ -103,13 +103,13 @@ A trailer that plays to the end without a choice moves on to the next one and ma
 
 ## Security
 
-Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run), setup needs the one-time code from the server's log, so whoever reaches it first can't point it at a Seerr of their own and collect your household's sign-ins. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Teaserr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Teaserr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
+Once connected, nothing but the sign-in page works without signing in, and only Seerr admins can change settings. Until then (first run), setup needs the code the server prints in its log at each start, so whoever reaches it first can't point it at a Seerr of their own and collect your household's sign-ins. The API key stays on the server and is never sent to the browser. Passwords and Plex tokens pass through the Teaserr server on their way to Seerr and aren't stored; over plain HTTP they cross your network unencrypted, like Seerr's own login page would, so use HTTPS (a reverse proxy) beyond your LAN. Each sign-in keeps that person's Seerr session cookie in `/config/sessions.json` (readable by the app's user only), to make their requests; the browser only gets a random Teaserr cookie, stored hashed. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 
 The server asks Seerr for discover lists and recommendations, drops what you already have or have decided on, then fetches each candidate's details to find a YouTube trailer. Ready-to-play items go to the page in small batches. The page plays them with the official YouTube IFrame Player API, with nothing drawn over the player.
 
-Only Seerr 3.x has been tested. Overseerr and Jellyseerr share the same API and will probably work, but they're untested.
+Only Seerr 3.x has been tested. Jellyseerr shares its API and will probably work, but it's untested. Overseerr is not supported: it numbers media statuses differently (its 6 is "deleted", Seerr's is "blocklisted"), so titles deleted there would never come back. Overseerr is archived; Seerr is its successor.
 
 ## Credits
 

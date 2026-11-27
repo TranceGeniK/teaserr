@@ -60,8 +60,11 @@ function decide(action) {
   current = null; // decided: a second press before the swap below does nothing
   // The details leave in the choice's direction (style.css). Only with the next
   // title already queued: the swap freezes the page until it's drawn.
-  if (queue.length) swapView(() => { next(); }, action);
-  else next();
+  if (queue.length) {
+    // The trailer ending, a section switch or Back may move on before the swap runs: then it doesn't.
+    const nav = navSeq;
+    swapView(() => { if (navSeq === nav) next(); }, action);
+  } else next();
   api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
       const latest = seq === decideSeq;

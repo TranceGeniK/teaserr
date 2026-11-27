@@ -24,7 +24,7 @@
 
     <form id="unlock" class="group hidden" novalidate>
       <h2>Setup code</h2>
-      <p class="dim">To show it's you setting Teaserr up, enter the code from its log: the line that starts with "Setup code" (Docker: <code>docker logs teaserr</code>; Unraid: the container's log).</p>
+      <p class="dim">To show it's you setting Teaserr up, enter the code from its log: the line with "Setup code:" (Docker: <code>docker logs teaserr</code>; Unraid: the container's log).</p>
       <div class="row tight">
         <input id="setup-code" type="text" autocomplete="off" spellcheck="false" placeholder="ABCDE-FGHJK" aria-label="Setup code">
         <button type="submit" class="primary">Continue</button>
@@ -55,7 +55,7 @@
             <button type="button" class="method local hidden" data-method="local"><b>@</b> Seerr account</button>
             <button type="button" class="method apikey" data-method="apikey"><b>⚿</b> Use an API key</button>
           </div>
-          <small id="connect-help">Sign in with a Seerr <strong>admin</strong> account: Teaserr picks up Seerr's API key and forgets your login. No admin account? Ask your admin for the API key.</small>
+          <small id="connect-help">Sign in with a Seerr <strong>admin</strong> account: Teaserr picks up Seerr's API key and keeps that Seerr session as your sign-in; it never keeps your password. No admin account? Ask your admin for the API key.</small>
 
           <div id="cred" class="subform hidden">
             <label class="field">
