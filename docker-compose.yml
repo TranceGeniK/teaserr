@@ -1,0 +1,19 @@
+services:
+  reelseerr:
+    image: ghcr.io/trancegenik/reelseerr:latest
+    container_name: reelseerr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    environment:
+      SEERR_URL: http://seerr:5055          # how this container reaches Seerr
+      SEERR_API_KEY: ${SEERR_API_KEY}       # Seerr > Settings > General > API Key
+      # SEERR_PUBLIC_URL: https://seerr.example.com  # used for "Open in Seerr" links
+      # SEERR_USER_ID: "1"                  # attribute requests to this Seerr user
+      LANGUAGE: en                          # metadata + trailer language (fr, de, es, ...)
+      # MEDIA_TYPES: movie,tv
+      # LATER_DAYS: "14"
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - ./config:/config

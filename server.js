@@ -1,0 +1,475 @@
+'use strict';
+// Reelseerr: a trailer feed for Seerr. Zero dependencies, Node >= 20.
+
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+// ---------------------------------------------------------------- config
+
+const env = (k, d) => (process.env[k] ?? '').trim() || d;
+
+const CFG = {
+  seerrUrl: env('SEERR_URL', '').replace(/\/+$/, ''),
+  seerrPublicUrl: env('SEERR_PUBLIC_URL', '').replace(/\/+$/, ''),
+  apiKey: env('SEERR_API_KEY', ''),
+  userId: Number(env('SEERR_USER_ID', '0')) || null,
+  language: env('LANGUAGE', 'en'),
+  mediaTypes: env('MEDIA_TYPES', 'movie,tv').split(',').map((s) => s.trim()).filter(Boolean),
+  port: Number(env('PORT', '8484')),
+  configDir: env('CONFIG_DIR', '/config'),
+  laterDays: Number(env('LATER_DAYS', '14')),
+};
+
+if (!CFG.seerrUrl || !CFG.apiKey) {
+  console.error('SEERR_URL and SEERR_API_KEY are required.');
+  process.exit(1);
+}
+if (!CFG.seerrPublicUrl) CFG.seerrPublicUrl = CFG.seerrUrl;
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// ---------------------------------------------------------------- Seerr client
+
+class SeerrError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function seerr(method, p, { query, body } = {}) {
+  const url = new URL(CFG.seerrUrl + '/api/v1' + p);
+  for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, String(v));
+  const res = await fetch(url, {
+    method,
+    headers: {
+      'X-Api-Key': CFG.apiKey,
+      Accept: 'application/json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!res.ok) throw new SeerrError(res.status, (data && data.message) || `Seerr ${method} ${p} -> ${res.status}`);
+  return data;
+}
+
+// Details are cached: the feed asks for the same titles again across sources.
+const detailsCache = new Map(); // "movie:123" -> { t, data }
+const DETAILS_TTL = 6 * 3600 * 1000;
+
+async function details(mediaType, id) {
+  const k = `${mediaType}:${id}`;
+  const hit = detailsCache.get(k);
+  if (hit && Date.now() - hit.t < DETAILS_TTL) return hit.data;
+  const data = await seerr('GET', `/${mediaType}/${id}`, { query: { language: CFG.language } });
+  detailsCache.set(k, { t: Date.now(), data });
+  if (detailsCache.size > 3000) detailsCache.delete(detailsCache.keys().next().value);
+  return data;
+}
+
+// ---------------------------------------------------------------- state (decisions)
+
+const STATE_FILE = path.join(CFG.configDir, 'state.json');
+// decisions: { "movie:123": { action: "add"|"skip"|"later"|"unplayable", at: ms, title, requestId? } }
+let state = { decisions: {} };
+
+function loadState() {
+  try {
+    state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    state.decisions ||= {};
+  } catch (e) {
+    if (e.code !== 'ENOENT') log('could not read state, starting fresh:', e.message);
+  }
+}
+
+let saveTimer = null;
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await fsp.mkdir(CFG.configDir, { recursive: true });
+      const tmp = STATE_FILE + '.tmp';
+      await fsp.writeFile(tmp, JSON.stringify(state));
+      await fsp.rename(tmp, STATE_FILE);
+    } catch (e) {
+      log('could not save state:', e.message);
+    }
+  }, 500);
+}
+
+const EXPIRY = {
+  later: () => CFG.laterDays * 86400e3,
+  unplayable: () => 30 * 86400e3,
+};
+
+function isDecided(key) {
+  const d = state.decisions[key];
+  if (!d) return false;
+  const ttl = EXPIRY[d.action]?.();
+  if (ttl && Date.now() - d.at > ttl) {
+    delete state.decisions[key];
+    return false;
+  }
+  return true;
+}
+
+// Titles handed to a client recently but not decided on yet. Keeps two
+// tabs (or a quick reload) from getting the same trailer twice in a row.
+const served = new Map(); // key -> ms
+const SERVED_TTL = 2 * 3600 * 1000;
+
+// ---------------------------------------------------------------- feed sources
+
+// mediaInfo.status: 1 unknown, 2 pending, 3 processing, 4 partial, 5 available, 6 deleted
+const WANTED_STATUS = new Set([undefined, null, 1, 6]);
+const MAX_PAGES = 25;
+
+function makeListSource(id, reason, p, fixedType) {
+  return {
+    id,
+    page: 0,
+    totalPages: Infinity,
+    buf: [],
+    async refill() {
+      if (this.page >= Math.min(this.totalPages, MAX_PAGES)) return false;
+      this.page += 1;
+      const r = await seerr('GET', p, { query: { page: this.page, language: CFG.language } });
+      this.totalPages = r.totalPages || this.page;
+      for (const it of r.results || []) {
+        const mediaType = it.mediaType || fixedType;
+        if (mediaType !== 'movie' && mediaType !== 'tv') continue;
+        this.buf.push({ mediaType, id: it.id, mediaInfo: it.mediaInfo, adult: it.adult, reason });
+      }
+      return true;
+    },
+  };
+}
+
+// "Because you requested X": seeded by the user's Seerr requests plus the
+// titles added from the feed, most recent first.
+const recSource = {
+  id: 'recs',
+  buf: [],
+  seeds: null, // [{ mediaType, id, title? }]
+  usedSeeds: new Set(),
+  async loadSeeds() {
+    this.seeds = [];
+    try {
+      const requestedBy = CFG.userId || (await seerr('GET', '/auth/me')).id;
+      const r = await seerr('GET', '/request', {
+        query: { take: 40, sort: 'added', sortDirection: 'desc', filter: 'all', requestedBy },
+      });
+      for (const req of r.results || []) {
+        const m = req.media;
+        if (m && (m.mediaType === 'movie' || m.mediaType === 'tv')) this.seeds.push({ mediaType: m.mediaType, id: m.tmdbId });
+      }
+    } catch (e) {
+      log('could not load request history for recommendations:', e.message);
+    }
+  },
+  addSeed(seed) {
+    this.seeds ||= [];
+    this.seeds.unshift(seed);
+  },
+  // Pull three seeds at a time and interleave them, so one title doesn't
+  // fill the next twenty slots on its own.
+  async refill() {
+    if (!this.seeds) await this.loadSeeds();
+    const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
+    if (!seeds.length) return false;
+    const lists = await Promise.all(seeds.map((s) => this.fromSeed(s)));
+    for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
+    return true;
+  },
+  async fromSeed(seed) {
+    this.usedSeeds.add(`${seed.mediaType}:${seed.id}`);
+    let title = seed.title;
+    if (!title) {
+      try {
+        const d = await details(seed.mediaType, seed.id);
+        title = d.title || d.name;
+      } catch {
+        /* the seed's own title is only used for the label */
+      }
+    }
+    const reason = title ? `Because you requested ${title}` : 'Recommended for you';
+    try {
+      const r = await seerr('GET', `/${seed.mediaType}/${seed.id}/recommendations`, {
+        query: { page: 1, language: CFG.language },
+      });
+      return (r.results || []).map((it) => ({
+        mediaType: it.mediaType || seed.mediaType, id: it.id, mediaInfo: it.mediaInfo, adult: it.adult, reason,
+      }));
+    } catch (e) {
+      log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
+      return [];
+    }
+  },
+};
+
+const sources = {
+  recs: recSource,
+  trending: makeListSource('trending', 'Trending', '/discover/trending'),
+  movies: makeListSource('movies', 'Popular movie', '/discover/movies', 'movie'),
+  tv: makeListSource('tv', 'Popular series', '/discover/tv', 'tv'),
+  upMovies: makeListSource('upMovies', 'Coming soon', '/discover/movies/upcoming', 'movie'),
+  upTv: makeListSource('upTv', 'Coming soon', '/discover/tv/upcoming', 'tv'),
+};
+
+// Interleaving pattern; recommendations get the biggest share.
+const PATTERN = ['recs', 'trending', 'recs', 'movies', 'upMovies', 'recs', 'tv', 'trending', 'recs', 'upTv'];
+let patternPos = 0;
+const exhausted = new Set();
+
+function sourceAllowed(id) {
+  if (id === 'movies' || id === 'upMovies') return CFG.mediaTypes.includes('movie');
+  if (id === 'tv' || id === 'upTv') return CFG.mediaTypes.includes('tv');
+  return true;
+}
+
+async function nextCandidate() {
+  for (let tries = 0; tries < PATTERN.length * 2; tries++) {
+    const id = PATTERN[patternPos++ % PATTERN.length];
+    if (exhausted.has(id) || !sourceAllowed(id)) continue;
+    const src = sources[id];
+    while (!src.buf.length) {
+      let more = false;
+      try {
+        more = await src.refill();
+      } catch (e) {
+        log(`source ${id} failed:`, e.message);
+      }
+      if (!more) break;
+    }
+    if (!src.buf.length) {
+      exhausted.add(id);
+      continue;
+    }
+    return src.buf.shift();
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- trailer picking
+
+const VIDEO_RANK = { Trailer: 0, Teaser: 1 };
+
+function pickVideos(d) {
+  const vids = (d.relatedVideos || []).filter((v) => v.site === 'YouTube' && v.key && v.type in VIDEO_RANK);
+  // Stable sort keeps Seerr's order (localized videos first) within a type.
+  vids.sort((a, b) => VIDEO_RANK[a.type] - VIDEO_RANK[b.type]);
+  return [...new Set(vids.map((v) => v.key))];
+}
+
+function toItem(c, d, videos) {
+  const isMovie = c.mediaType === 'movie';
+  const date = isMovie ? d.releaseDate : d.firstAirDate;
+  return {
+    key: `${c.mediaType}:${c.id}`,
+    mediaType: c.mediaType,
+    tmdbId: c.id,
+    title: isMovie ? d.title : d.name,
+    originalTitle: isMovie ? d.originalTitle : d.originalName,
+    year: date ? date.slice(0, 4) : null,
+    released: date ? new Date(date) <= new Date() : false,
+    overview: d.overview || '',
+    tagline: d.tagline || '',
+    genres: (d.genres || []).map((g) => g.name),
+    rating: d.voteAverage ? Math.round(d.voteAverage * 10) / 10 : null,
+    runtime: isMovie ? d.runtime : (d.episodeRunTime || [])[0] || null,
+    seasons: isMovie ? null : d.numberOfSeasons,
+    poster: d.posterPath ? `https://image.tmdb.org/t/p/w342${d.posterPath}` : null,
+    backdrop: d.backdropPath ? `https://image.tmdb.org/t/p/w1280${d.backdropPath}` : null,
+    videos,
+    reason: c.reason,
+    seerrLink: `${CFG.seerrPublicUrl}/${c.mediaType}/${c.id}`,
+  };
+}
+
+function eligible(c) {
+  const key = `${c.mediaType}:${c.id}`;
+  if (!CFG.mediaTypes.includes(c.mediaType) || c.adult) return false;
+  if (!WANTED_STATUS.has(c.mediaInfo?.status)) return false;
+  if (isDecided(key)) return false;
+  const s = served.get(key);
+  if (s && Date.now() - s < SERVED_TTL) return false;
+  return true;
+}
+
+async function buildFeed(n, exclude) {
+  const out = [];
+  for (let rounds = 0; out.length < n && rounds < 12; rounds++) {
+    const batch = [];
+    const seen = new Set();
+    while (batch.length < Math.max(n - out.length, 3) + 2) {
+      const c = await nextCandidate();
+      if (!c) break;
+      const key = `${c.mediaType}:${c.id}`;
+      if (seen.has(key) || exclude.has(key) || !eligible(c)) continue;
+      seen.add(key);
+      served.set(key, Date.now()); // reserve before the async details call
+      batch.push(c);
+    }
+    if (!batch.length) break;
+    const items = await Promise.all(
+      batch.map(async (c) => {
+        try {
+          const d = await details(c.mediaType, c.id);
+          if (!WANTED_STATUS.has(d.mediaInfo?.status)) return null;
+          const videos = pickVideos(d);
+          return videos.length ? toItem(c, d, videos) : null;
+        } catch (e) {
+          log(`details ${c.mediaType}:${c.id} failed:`, e.message);
+          return null;
+        }
+      }),
+    );
+    for (const it of items) if (it && out.length < n) out.push(it);
+  }
+  return out;
+}
+
+// Serialize feed builds so concurrent calls never hand out the same title.
+let feedChain = Promise.resolve();
+function feed(n, exclude) {
+  const p = feedChain.then(() => buildFeed(n, exclude));
+  feedChain = p.catch(() => {});
+  return p;
+}
+
+// ---------------------------------------------------------------- actions
+
+async function act({ mediaType, tmdbId, action, title }) {
+  const key = `${mediaType}:${tmdbId}`;
+  if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
+  served.delete(key);
+
+  if (action === 'add') {
+    const body = { mediaType, mediaId: tmdbId };
+    if (mediaType === 'tv') body.seasons = 'all';
+    if (CFG.userId) body.userId = CFG.userId;
+    const req = await seerr('POST', '/request', { body });
+    state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id };
+    recSource.addSeed({ mediaType, id: tmdbId, title });
+    log(`requested ${key} ${title || ''} (request ${req?.id})`);
+  } else if (['skip', 'later', 'unplayable'].includes(action)) {
+    state.decisions[key] = { action, at: Date.now(), title };
+  } else if (action === 'seen') {
+    // Watched to the end without a decision: may come back in a later session.
+    return { ok: true };
+  } else {
+    throw new SeerrError(400, 'unknown action');
+  }
+  saveState();
+  return { ok: true };
+}
+
+async function undo({ mediaType, tmdbId }) {
+  const key = `${mediaType}:${tmdbId}`;
+  const d = state.decisions[key];
+  if (!d) return { ok: true };
+  if (d.action === 'add') {
+    // Seerr auto-approves admin requests and hands them to Radarr/Sonarr right
+    // away, so deleting the request alone would leave the title there.
+    if (d.mediaId) {
+      try {
+        await seerr('DELETE', `/media/${d.mediaId}/file`, { query: { is4k: false } });
+      } catch (e) {
+        log(`could not remove ${key} from Radarr/Sonarr (needs an admin API key):`, e.message);
+      }
+      await seerr('DELETE', `/media/${d.mediaId}`);
+    } else if (d.requestId) {
+      await seerr('DELETE', `/request/${d.requestId}`);
+    }
+    log(`undid request ${d.requestId} for ${key}`);
+  }
+  delete state.decisions[key];
+  saveState();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- HTTP
+
+const PUBLIC = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+function send(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+async function readJson(req) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 1e5) throw new SeerrError(413, 'body too large');
+  }
+  try {
+    return JSON.parse(raw || '{}');
+  } catch {
+    throw new SeerrError(400, 'invalid JSON');
+  }
+}
+
+async function serveStatic(res, urlPath) {
+  const rel = urlPath === '/' ? 'index.html' : urlPath.slice(1);
+  const file = path.normalize(path.join(PUBLIC, rel));
+  if (!file.startsWith(PUBLIC + path.sep)) return send(res, 404, { error: 'not found' });
+  try {
+    const data = await fsp.readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    send(res, 404, { error: 'not found' });
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+    if (url.pathname === '/api/config' && req.method === 'GET') {
+      return send(res, 200, { language: CFG.language, seerrUrl: CFG.seerrPublicUrl });
+    }
+    if (url.pathname === '/api/feed' && req.method === 'GET') {
+      const n = Math.min(Math.max(Number(url.searchParams.get('n')) || 4, 1), 10);
+      const exclude = new Set((url.searchParams.get('exclude') || '').split(',').filter(Boolean));
+      return send(res, 200, { items: await feed(n, exclude) });
+    }
+    if (url.pathname === '/api/action' && req.method === 'POST') return send(res, 200, await act(await readJson(req)));
+    if (url.pathname === '/api/undo' && req.method === 'POST') return send(res, 200, await undo(await readJson(req)));
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    const status = e instanceof SeerrError ? e.status : 500;
+    if (status >= 500) log(`${req.method} ${url.pathname} failed:`, e.message);
+    send(res, status >= 400 && status < 600 ? status : 500, { error: e.message });
+  }
+});
+
+loadState();
+server.listen(CFG.port, () => log(`Reelseerr listening on :${CFG.port}, Seerr at ${CFG.seerrUrl}, language ${CFG.language}`));
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    clearTimeout(saveTimer);
+    try {
+      fs.mkdirSync(CFG.configDir, { recursive: true });
+      fs.writeFileSync(STATE_FILE, JSON.stringify(state));
+    } catch {
+      /* best effort */
+    }
+    process.exit(0);
+  });
+}

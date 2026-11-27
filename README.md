@@ -1,0 +1,86 @@
+<p align="center"><img src="public/icon.png" width="96" alt=""></p>
+
+# Reelseerr
+
+A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Trailers play one after another; **Add** requests the title in Seerr, **Skip** makes sure you never see it again.
+
+- **Auto-picked feed:** trending, popular, upcoming, and "because you requested…" recommendations based on your Seerr request history, interleaved.
+- **Only things you don't have:** titles already available, requested or being processed are left out.
+- **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
+- **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. It can be installed as a home-screen app.
+- **Undo:** a misclick on Add is undone in Seerr *and* removed from Radarr/Sonarr.
+- **Tiny:** one Node.js process, no dependencies, no database: decisions live in a JSON file.
+
+## Quick start
+
+```yaml
+services:
+  reelseerr:
+    image: ghcr.io/trancegenik/reelseerr:latest
+    container_name: reelseerr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    environment:
+      SEERR_URL: http://seerr:5055
+      SEERR_API_KEY: your-seerr-api-key
+      LANGUAGE: en
+    volumes:
+      - ./config:/config
+```
+
+Then open `http://<host>:8484` and press **Start**. The first tap is needed because browsers only let videos play with sound after you've interacted with the page.
+
+### Unraid
+
+Until it's in Community Applications, add the template by hand: Docker tab → **Add Container** → paste `https://raw.githubusercontent.com/TranceGeniK/reelseerr/main/unraid/reelseerr.xml` into **Template**, or copy [`unraid/reelseerr.xml`](unraid/reelseerr.xml) into `/boot/config/plugins/dockerMan/templates-user/`.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `SEERR_URL` | *required* | How the container reaches Seerr, e.g. `http://192.168.1.10:5055`. |
+| `SEERR_API_KEY` | *required* | Seerr → Settings → General → API Key. |
+| `LANGUAGE` | `en` | Metadata and trailer language (`fr`, `de`, `es`, …). |
+| `SEERR_PUBLIC_URL` | `SEERR_URL` | Seerr address as seen from your browser, for the "Open in Seerr" links. |
+| `SEERR_USER_ID` | API key owner | Attribute requests to this Seerr user and base recommendations on their requests. |
+| `MEDIA_TYPES` | `movie,tv` | `movie`, `tv` or both. |
+| `LATER_DAYS` | `14` | How long **Later** keeps a title out of the feed. |
+| `PORT` | `8484` | |
+| `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
+
+TV shows are requested with all seasons. Requests follow Seerr's usual rules: with an admin API key they're auto-approved and sent to Radarr/Sonarr right away.
+
+## Controls
+
+| Desktop | Phone | |
+|---|---|---|
+| `↑` / `A` | swipe right on the details, or **Add** | Request it in Seerr |
+| `→` / `J` | swipe left on the details, or **Skip** | Never show it again |
+| `↓` / `L` | **Later** | Hide it for `LATER_DAYS` |
+| `←` / `Z` | **Undo** in the toast | Undo the last choice |
+| `Space` / `K` | tap the video | Pause / play |
+| `M` | 🔊 | Mute |
+
+A trailer that plays to the end without a choice moves on to the next one and may come back another day. If a trailer can't be embedded, the next available video for that title is tried, then the title is dropped for 30 days.
+
+## Security
+
+Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser.
+
+## How it works
+
+The server asks Seerr for discover lists and recommendations, drops what you already have or have decided on, then fetches each candidate's details to find a YouTube trailer. Ready-to-play items go to the page in small batches. The page plays them with the official YouTube IFrame Player API, with nothing drawn over the player.
+
+Only Seerr 3.x has been tested. Overseerr and Jellyseerr share the same API and will probably work, but they're untested.
+
+## Credits
+
+- Metadata and trailers come from [TMDB](https://www.themoviedb.org) through Seerr. *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+- Trailers are played by YouTube's embedded player.
+- Reelseerr is an independent project, not affiliated with Seerr, Overseerr or Jellyseerr.
+- Built with AI assistance (Claude Code).
+
+## License
+
+MIT
