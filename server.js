@@ -334,6 +334,7 @@ const sections = new Map(
       ...def,
       sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, SOURCE_FACTORIES[id]()])),
       pos: 0,
+      ready: [],
       exhausted: new Set(),
       lastReset: Date.now(),
     },
@@ -478,11 +479,56 @@ async function buildFeed(sec, n, exclude) {
 }
 
 // Serialize feed builds so concurrent calls never hand out the same title.
-let feedChain = Promise.resolve();
-function feed(sec, n, exclude) {
-  const p = feedChain.then(() => buildFeed(sec, n, exclude));
-  feedChain = p.catch(() => {});
+// Each section keeps a few ready-to-play titles so switching sections is
+// instant; they're built in the background and topped up after each request.
+// Builds are serialized per section (sections build in parallel; the
+// synchronous eligible()+served.set() step keeps them from picking the same
+// title).
+const READY_TARGET = 10;
+
+function chain(sec, fn) {
+  const p = (sec.chain || Promise.resolve()).then(fn);
+  sec.chain = p.catch(() => {});
   return p;
+}
+
+function topUp(sec) {
+  if (!configured() || sec.topping) return;
+  sec.topping = true;
+  const gen = feedGeneration;
+  chain(sec, async () => {
+    const need = READY_TARGET - sec.ready.length;
+    if (need <= 0) return;
+    const items = await buildFeed(sec, need, new Set());
+    if (gen === feedGeneration) sec.ready.push(...items);
+    else for (const it of items) served.delete(it.key); // settings changed meanwhile
+  }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
+    .finally(() => { sec.topping = false; });
+}
+
+function warmAll() {
+  for (const sec of sections.values()) topUp(sec);
+}
+
+let feedGeneration = 0;
+
+async function feed(sec, n, exclude) {
+  // Ready titles first, minus anything decided since they were built.
+  const out = [];
+  const keep = [];
+  for (const it of sec.ready) {
+    if (out.length < n && !exclude.has(it.key) && !isDecided(it.key)) {
+      served.set(it.key, Date.now());
+      out.push(it);
+    } else if (!isDecided(it.key)) {
+      keep.push(it);
+    }
+  }
+  sec.ready = keep;
+  // Only wait for a build when nothing is ready; the page asks again soon.
+  if (!out.length) out.push(...(await chain(sec, () => buildFeed(sec, n, exclude))));
+  topUp(sec);
+  return out;
 }
 
 // ---------------------------------------------------------------- actions
@@ -633,10 +679,15 @@ function keyFor(base, typedKey) {
 const FEED_KEYS = ['seerrUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality'];
 
 function resetFeeds() {
+  feedGeneration += 1;
   profilesCache = { t: 0, data: null };
-  for (const sec of sections.values()) maybeResetSection(sec, true);
+  for (const sec of sections.values()) {
+    maybeResetSection(sec, true);
+    sec.ready = [];
+  }
   detailsCache.clear();
   served.clear();
+  warmAll();
 }
 
 async function saveSettings(body) {
@@ -734,8 +785,14 @@ async function serveStatic(res, urlPath) {
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep)) return send(res, 404, { error: 'not found' });
   try {
-    const data = await fsp.readFile(file);
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    const [data, st] = await Promise.all([fsp.readFile(file), fsp.stat(file)]);
+    // Revalidate every time, so an upgrade (or a new icon) shows up on reload.
+    const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    if (res.req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ETag: etag, 'Cache-Control': 'no-cache' });
     res.end(data);
   } catch {
     send(res, 404, { error: 'not found' });
@@ -797,7 +854,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 loadState();
-server.listen(PORT, () => log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up')));
+server.listen(PORT, () => {
+  if (configured()) warmAll();
+  log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
+});
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {

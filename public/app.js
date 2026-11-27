@@ -226,22 +226,48 @@ function renderTabs() {
   }
 }
 
+// Queues of the sections not shown right now: switching back is instant.
+const parked = {};
+
 function switchSection(id) {
   if (id === section || !sections.some((s) => s.id === id)) return;
-  // Titles fetched for the old section but never decided on go back to the pool.
-  const keys = queue.map((i) => i.key);
-  if (keys.length) api('api/release', { keys }).catch(() => {});
+  parked[section] = queue;
   heldKey = current?.item.key || null;
   section = id;
   generation += 1;
-  queue = [];
+  queue = parked[id] || [];
+  delete parked[id];
   fetching = null;
   exhausted = false;
   clearTimeout(emptyTimer);
   renderTabs();
   renderCards();
-  if (started) next();
-  else fillQueue();
+  if (started) {
+    next();
+  } else {
+    renderHero();
+    if (queue.length < LOW_WATER) fillQueue();
+  }
+}
+
+// On the landing page, load every section in the background so picking a
+// card swaps the hero right away.
+async function prefetchSections() {
+  for (const s of sections) {
+    if (started) return;
+    if (s.id === section || parked[s.id]?.length) continue;
+    try {
+      const { items } = await api(`api/feed?section=${s.id}&n=5`);
+      if (s.id === section) {
+        const have = new Set(queue.map((i) => i.key));
+        queue.push(...items.filter((i) => !have.has(i.key)));
+        renderHero();
+      } else {
+        parked[s.id] = (parked[s.id] || []).concat(items);
+      }
+      if (items[0]?.backdrop) new Image().src = items[0].backdrop; // ready for the hero
+    } catch { /* the section loads normally when picked */ }
+  }
 }
 
 function flash(btn) {
@@ -392,7 +418,7 @@ window.addEventListener('blur', () => {
 
 // Closing or reloading the page: give back what was queued but never decided.
 window.addEventListener('pagehide', () => {
-  const keys = [...queue, current?.item].filter(Boolean).map((i) => i.key);
+  const keys = [...queue, current?.item, ...Object.values(parked).flat()].filter(Boolean).map((i) => i.key);
   if (keys.length) navigator.sendBeacon('api/release', new Blob([JSON.stringify({ keys })], { type: 'application/json' }));
 });
 
@@ -620,5 +646,6 @@ $('btn-start').onclick = () => {
   }).catch(() => {});
   // Warm up the first trailers; they also feed the landing hero.
   await fillQueue();
-  if (!started) fillQueue(); // a second batch for the "Up next" row
+  if (!started) await fillQueue(); // a second batch for the "Up next" row
+  prefetchSections();
 })();
