@@ -661,14 +661,16 @@ async function buildFeed(sec, n, exclude) {
           if (isBadTitle(e)) answered += 1;
           else {
             failed.push(c);
-            served.delete(`${c.mediaType}:${c.id}`);
+            // After a settings reset served was cleared: this key may be a fresh build's reservation now.
+            if (gen === feedGeneration) served.delete(`${c.mediaType}:${c.id}`);
           }
           return null;
         }
       }),
     );
     // Nothing Seerr answered for in this batch: it looks down, not just slow on one title.
-    const outage = failed.length > 0 && answered === 0;
+    // One failure next to cache hits alone says nothing about Seerr being down.
+    const outage = failed.length > 0 && answered === 0 && (failed.length > 1 || failed.length === batch.length);
     for (const c of failed) {
       // Give it back instead of losing it, but only a few times (a title that
       // always fails would come back forever); a longer outage gets more tries.
@@ -680,8 +682,8 @@ async function buildFeed(sec, n, exclude) {
       if (out.length < n) out.push(it);
       // Built one too many: they're already off the source lists and reserved,
       // so keep them ready instead of losing them until the section resets.
+      // Otherwise settings reset the feeds: served was cleared, nothing to give back.
       else if (gen === feedGeneration) sec.ready.push(it);
-      else served.delete(it.key);
     }
     if (gen !== feedGeneration) break; // settings reset the feeds meanwhile
     if (failed.length) {
@@ -734,8 +736,9 @@ function topUp(sec) {
     const need = READY_TARGET - sec.ready.length;
     if (need <= 0) return;
     const items = await buildFeed(sec, need, new Set());
+    // Settings changed meanwhile: drop them (served was cleared with the reset,
+    // deleting now could free a fresh build's reservation of the same title).
     if (gen === feedGeneration) sec.ready.push(...items);
-    else for (const it of items) served.delete(it.key); // settings changed meanwhile
   }).catch((e) => log(`warming ${sec.id} failed:`, e.message))
     .finally(() => {
       sec.topping = false;
@@ -779,9 +782,10 @@ async function feed(sec, n, exclude) {
       if (ready.length) return ready;
       const gen = feedGeneration;
       const built = await buildFeed(sec, n, exclude);
-      // Cut short by a settings reset: build again on the fresh lists, or the
-      // page would take the empty answer for a section that ran dry.
-      return built.length || gen === feedGeneration ? built : buildFeed(sec, n, exclude);
+      // Built across a settings reset: those titles follow the old settings (and
+      // aren't reserved any more), and a build cut short would look like a section
+      // that ran dry. Build again on the fresh lists.
+      return gen === feedGeneration ? built : buildFeed(sec, n, exclude);
     })));
   }
   for (const it of out) {
