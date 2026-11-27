@@ -4,6 +4,15 @@
 
 A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Trailers play one after another; **Add** requests the title in Seerr, **Skip** makes sure you never see it again.
 
+<p align="center"><img src="docs/screenshots/feed.jpg" alt="The trailer feed on desktop: the trailer on the left; title, ratings, description, cast and the Skip / Later / Add buttons on the right"></p>
+
+<table>
+  <tr>
+    <td width="24%"><img src="docs/screenshots/phone.jpg" alt="The feed on a phone"></td>
+    <td><img src="docs/screenshots/home.jpg" alt="The home page with its sections"><br><br><img src="docs/screenshots/lists.jpg" alt="Building a custom list with the filters of Seerr's Discover page and a live preview"></td>
+  </tr>
+</table>
+
 - **Sections:** *For you* mixes everything; *Recommended* ("because you requested…", from your Seerr request history), *Trending*, *Coming soon* and *Popular* each have their own feed.
 - **Watchable trailers only:** uploads below 720p are ignored (`MIN_QUALITY`), and titles with no decent trailer are left out.
 - **Only things you don't have:** titles already available, requested or being processed are left out.
