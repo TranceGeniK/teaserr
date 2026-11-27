@@ -70,7 +70,9 @@
       <div class="hero-shade" aria-hidden="true"></div>
       <header class="topbar">
         <span class="brand"><img src="icon.svg" alt="">Reelseerr</span>
-        <a href="settings.html" class="pill" title="Settings">⚙ Settings</a>
+        <nav class="row tight">
+          <a href="settings.html" class="pill" title="Settings, and signing out"><span id="landing-user"></span> · ⚙</a>
+        </nav>
       </header>
       <div class="hero-content">
         <h2>Find your next watch,<br><span class="gradient-text">one trailer at a time.</span></h2>
@@ -122,6 +124,7 @@
 
   <div id="toast" class="hidden"><span id="toast-msg" role="status"></span><button id="toast-undo">Undo</button></div>
 
+  <script src="common.js"></script>
   <script src="app-core.js"></script>
   <script src="app-feed.js"></script>
   <script src="app-actions.js"></script>

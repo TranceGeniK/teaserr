@@ -40,7 +40,7 @@
           <span id="connect-title">Connect</span>
           <div id="methods" class="methods">
             <button type="button" class="method plex hidden" data-method="plex"><b>▶</b> Sign in with Plex</button>
-            <button type="button" class="method jellyfin hidden" data-method="jellyfin"><b>◆</b> Sign in with <span class="srv">Jellyfin</span></button>
+            <button type="button" class="method jellyfin hidden" data-method="jellyfin"><b>◆</b> <span>Sign in with <span class="srv">Jellyfin</span></span></button>
             <button type="button" class="method local hidden" data-method="local"><b>@</b> Seerr account</button>
             <button type="button" class="method apikey" data-method="apikey"><b>⚿</b> Use an API key</button>
           </div>
@@ -133,6 +133,15 @@
         </div>
       </section>
 
+      <section class="group device-only" id="g-account">
+        <h2>Account</h2>
+        <div class="row wrap">
+          <span id="account-name"></span>
+          <button type="button" id="signout" class="pill">Sign out</button>
+        </div>
+        <small class="dim">Each person signs in with their own Seerr account: history and requests are theirs.</small>
+      </section>
+
       <section class="group device-only" id="g-device">
         <h2>This device</h2>
         <label class="check"><input type="checkbox" id="startMuted"> Start trailers muted</label>
@@ -140,7 +149,7 @@
       </section>
 
       <section class="group device-only" id="g-history">
-        <h2>History</h2>
+        <h2>Your history</h2>
         <p id="history-stats" class="dim"></p>
         <div class="row wrap">
           <button type="button" class="pill" data-clear="skip">Clear skipped</button>
@@ -163,6 +172,8 @@
     </form>
   </main>
 
+  <script src="common.js"></script>
+  <script src="plex.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

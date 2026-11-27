@@ -1,21 +1,11 @@
 'use strict';
 // Your lists: sections built with the filters of Seerr's Discover page.
 
-const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids);
   return e;
 };
-
-async function api(path, body) {
-  const res = await fetch(path, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-    : undefined);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, setup: data.setup });
-  return data;
-}
 
 function status(node, text, kind) {
   node.textContent = text;

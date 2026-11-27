@@ -1,5 +1,6 @@
-// API regression test against the fake Seerr: setup from scratch, add/undo
-// (which deletes things in Radarr/Sonarr), history surviving a restart.
+// API regression test against the fake Seerr (test/mock.js): setup from
+// scratch, sign-in and who may do what, per-person history, add/undo (which
+// deletes things in Radarr/Sonarr), state across a restart.
 // Run: node test/api.test.js
 const { spawn } = require('child_process');
 const assert = require('assert/strict');
@@ -37,120 +38,212 @@ const startServer = async () => {
   return p;
 };
 const stop = (p) => new Promise((r) => { p.on('exit', r); p.kill('SIGTERM'); });
-async function api(p, body, method = body ? 'POST' : 'GET') {
-  const res = await fetch(base + p, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  return { status: res.status, data: await res.json().catch(() => null) };
+
+// One browser: its own Reelseerr cookie.
+function client() {
+  const c = { cookie: '' };
+  c.api = async (p, body, method = body ? 'POST' : 'GET') => {
+    const headers = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(c.cookie ? { Cookie: c.cookie } : {}) };
+    const res = await fetch(base + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const set = res.headers.get('set-cookie');
+    if (set) c.cookie = set.split(';')[0].endsWith('=') ? '' : set.split(';')[0];
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  c.act = (key, action) => {
+    const [mediaType, id] = key.split(':');
+    return c.api('/api/action', { mediaType, tmdbId: Number(id), action, title: key });
+  };
+  c.undo = (key) => {
+    const [mediaType, id] = key.split(':');
+    return c.api('/api/undo', { mediaType, tmdbId: Number(id) });
+  };
+  c.drain = async (section) => {
+    const keys = [];
+    for (let i = 0; i < 6; i++) {
+      const { data } = await c.api(`/api/feed?section=${section}&n=10`);
+      if (!data.items.length) break;
+      keys.push(...data.items.map((x) => x.key));
+    }
+    return keys;
+  };
+  return c;
 }
 const calls = async () => (await fetch(`${seerr}/_calls`)).json();
 const callsSince = async (n) => (await calls()).slice(n);
-const act = (key, action) => {
-  const [mediaType, id] = key.split(':');
-  return api('/api/action', { mediaType, tmdbId: Number(id), action, title: key });
-};
-const undo = (key) => {
-  const [mediaType, id] = key.split(':');
-  return api('/api/undo', { mediaType, tmdbId: Number(id) });
-};
-async function drain(section) {
-  const keys = [];
-  for (let i = 0; i < 6; i++) {
-    const { data } = await api(`/api/feed?section=${section}&n=10`);
-    if (!data.items.length) break;
-    keys.push(...data.items.map((x) => x.key));
+const said = (list) => list.map((x) => `${x.method} ${x.path}`);
+
+async function setup(admin, alice) {
+  let r = await admin.api('/api/config');
+  assert.equal(r.data.configured, false);
+  assert.equal((await admin.api('/api/feed?section=trending')).status, 503);
+
+  // Connecting: a wrong password and a non-admin are turned away
+  const signin = (c, email, password) => c.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email, password });
+  r = await signin(admin, 'admin@mock', 'nope');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /rejected/);
+  r = await signin(alice, 'alice@mock', 'pw');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /only a Seerr admin/);
+  assert.equal((await admin.api('/api/config')).data.configured, false);
+  r = await signin(admin, 'admin@mock', 'pw');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.signedInAs, 'Admin');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).apiKey, 'mock-key');
+  // ...and whoever connected it is signed in
+  assert.deepEqual((await admin.api('/api/auth/me')).data.user, { id: 1, name: 'Admin', admin: true });
+
+  // The key never comes back out
+  r = await admin.api('/api/settings', { seerrUrl: seerr, apiKey: 'secret-key', minQuality: 0, language: 'en' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const settings = await admin.api('/api/settings');
+  assert.ok(!JSON.stringify(settings.data).includes('secret-key'), 'API key leaked by GET /api/settings');
+  assert.equal(settings.data.apiKeySet, true);
+}
+
+async function gate(admin, alice) {
+  // Signed out: every route but the public ones says "sign in"
+  process.env.CONFIG_DIR = cfg;
+  const { ROUTES } = require('../lib/routes');
+  const nobody = client();
+  for (const r of ROUTES.filter((x) => x.access !== 'public')) {
+    const res = await nobody.api(r.path, r.method === 'POST' ? {} : undefined, r.method);
+    assert.equal(res.status, 401, `${r.method} ${r.path} without a session: ${res.status}`);
+    assert.equal(res.data.signin, true);
   }
-  return keys;
+  assert.equal((await nobody.api('/api/config')).data.user, null);
+
+  // Signing in: a Seerr account, or the API key (as its owner, an admin)
+  assert.equal((await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'no' })).status, 400);
+  let r = await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
+  assert.deepEqual(r.data.user, { id: 2, name: 'Alice', admin: false });
+  const keyed = client();
+  assert.equal((await keyed.api('/api/auth/signin', { method: 'apikey', apiKey: 'wrong-key' })).status, 400);
+  r = await keyed.api('/api/auth/signin', { method: 'apikey', apiKey: 'secret-key' });
+  assert.deepEqual(r.data.user, { id: 1, name: 'Admin', admin: true });
+
+  // Admin only
+  for (const [p, body] of [['/api/settings', { language: 'fr' }], ['/api/settings/test', {}], ['/api/setup/signin', {}]]) {
+    assert.equal((await alice.api(p, body)).status, 403, p);
+  }
+  assert.equal((await alice.api('/api/seerr/users')).status, 403);
+  assert.equal((await alice.api('/api/settings')).status, 200);
+
+  // Signing out ends that browser's session only
+  assert.equal((await keyed.api('/api/auth/signout', {})).status, 200);
+  assert.equal(keyed.cookie, '');
+  assert.equal((await keyed.api('/api/stats')).status, 401);
+  assert.equal((await admin.api('/api/stats')).status, 200);
+}
+
+async function addUndo(admin) {
+  // A fresh add, as the admin's own Seerr session: undo removes the media (and its Radarr files)
+  assert.equal((await admin.api('/api/feed?section=trending&n=3')).data.items.length, 3);
+  let n = (await calls()).length;
+  assert.equal((await admin.act('movie:1000', 'add')).status, 200);
+  let c = await callsSince(n);
+  assert.deepEqual(said(c), ['POST /request']);
+  assert.deepEqual(c[0].body, { mediaType: 'movie', mediaId: 1000 });
+  assert.equal(c[0].as, 1, 'requested with the admin\'s own Seerr session');
+  n = (await calls()).length;
+  assert.equal((await admin.undo('movie:1000')).status, 200);
+  assert.deepEqual(said(await callsSince(n)), ['DELETE /media/8000/file', 'DELETE /media/8000']);
+
+  // Already in Radarr before the add: undo only takes the request back
+  assert.equal((await admin.act('movie:1005', 'add')).status, 200);
+  n = (await calls()).length;
+  assert.equal((await admin.undo('movie:1005')).status, 200);
+  assert.deepEqual(said(await callsSince(n)), ['DELETE /request/901']);
+
+  // Series add asks for every season
+  n = (await calls()).length;
+  await admin.act('tv:3002', 'add');
+  assert.deepEqual((await callsSince(n))[0].body, { mediaType: 'tv', mediaId: 3002, seasons: 'all' });
+}
+
+async function perPerson(admin, alice) {
+  // Alice's skip is hers alone
+  await alice.act('movie:1003', 'skip');
+  assert.ok(!(await alice.drain('trending')).includes('movie:1003'));
+  assert.ok((await admin.drain('trending')).includes('movie:1003'));
+  assert.equal((await alice.api('/api/stats')).data.skip, 1);
+  assert.equal((await admin.api('/api/stats')).data.skip, 0);
+
+  // Alice's request goes out as Alice
+  let n = (await calls()).length;
+  assert.equal((await alice.act('movie:1007', 'add')).status, 200);
+  const c = await callsSince(n);
+  assert.equal(c[0].as, 2);
+  assert.equal(c[0].body.userId, undefined);
+
+  // Her Seerr session expires: the next add asks her to sign in again
+  await fetch(`${seerr}/_expire?uid=2`);
+  n = (await calls()).length;
+  const r = await alice.act('movie:1008', 'add');
+  assert.equal(r.status, 401);
+  assert.equal(r.data.signin, true);
+  assert.match(r.data.error, /expired/);
+  assert.equal((await alice.api('/api/auth/me')).data.user, null);
+  await alice.api('/api/auth/signin', { method: 'local', email: 'alice@mock', password: 'pw' });
+  assert.equal((await alice.api('/api/stats')).data.skip, 1, 'her history is still there');
 }
 
 async function main() {
   start('test/mock.js', { MOCK_PORT: String(MOCK) });
   await up(`${seerr}/api/v1/status`);
   let srv = await startServer();
+  const admin = client();
+  const alice = client();
 
-  // Unconfigured boot
-  let r = await api('/api/config');
-  assert.equal(r.data.configured, false);
-  assert.equal((await api('/api/feed?section=trending')).status, 503);
+  await setup(admin, alice);
+  await gate(admin, alice);
+  await addUndo(admin);
+  await perPerson(admin, alice);
 
-  // Signing in: a wrong password and a non-admin are turned away
-  const signin = (email, password) => api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email, password });
-  r = await signin('admin@mock', 'nope');
-  assert.equal(r.status, 400);
-  assert.match(r.data.error, /rejected/);
-  r = await signin('alice@mock', 'pw');
-  assert.equal(r.status, 400);
-  assert.match(r.data.error, /only a Seerr admin/);
-  assert.equal((await api('/api/config')).data.configured, false);
-  r = await signin('admin@mock', 'pw');
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.signedInAs, 'Admin');
-  assert.equal((await api('/api/config')).data.configured, true);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).apiKey, 'mock-key');
-
-  // Settings save connects it; the key never comes back out
-  r = await api('/api/settings', { seerrUrl: seerr, apiKey: 'secret-key', minQuality: 0, language: 'en' });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal((await api('/api/config')).data.configured, true);
-  const settings = await api('/api/settings');
-  assert.ok(!JSON.stringify(settings.data).includes('secret-key'), 'API key leaked by GET /api/settings');
-  assert.equal(settings.data.apiKeySet, true);
-
-  // A fresh add: undo removes the media (and its Radarr files)
-  assert.equal((await api('/api/feed?section=trending&n=3')).data.items.length, 3);
-  let n = (await calls()).length;
-  assert.equal((await act('movie:1000', 'add')).status, 200);
-  let c = await callsSince(n);
-  assert.deepEqual(c.map((x) => `${x.method} ${x.path}`), ['POST /request']);
-  assert.deepEqual(c[0].body, { mediaType: 'movie', mediaId: 1000 });
-  n = (await calls()).length;
-  assert.equal((await undo('movie:1000')).status, 200);
-  assert.deepEqual((await callsSince(n)).map((x) => `${x.method} ${x.path}`), ['DELETE /media/8000/file', 'DELETE /media/8000']);
-
-  // Already in Radarr before the add: undo only takes the request back
-  assert.equal((await act('movie:1005', 'add')).status, 200);
-  n = (await calls()).length;
-  assert.equal((await undo('movie:1005')).status, 200);
-  assert.deepEqual((await callsSince(n)).map((x) => `${x.method} ${x.path}`), ['DELETE /request/901']);
-
-  // Series add asks for every season
-  n = (await calls()).length;
-  await act('tv:3002', 'add');
-  assert.deepEqual((await callsSince(n))[0].body, { mediaType: 'tv', mediaId: 3002, seasons: 'all' });
-
-  // Decisions survive a restart (SIGTERM writes the state at once)
-  await act('tv:3001', 'skip');
-  await act('movie:1002', 'add');
+  // Decisions and sign-ins survive a restart (SIGTERM writes the state at once);
+  // a history from before per-person history goes to the API key's owner.
+  await admin.act('tv:3001', 'skip');
+  await admin.act('movie:1002', 'add');
   await stop(srv);
   const file = path.join(cfg, 'state.json');
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const decisions = Object.values(state.users)[0].decisions;
+  const decisions = state.users['1'].decisions;
   assert.equal(decisions['tv:3001'].action, 'skip');
   decisions['movie:1002'].at = Date.now() - 11 * 60 * 1000; // past the undo window
+  state.decisions = { 'movie:1010': { action: 'later', at: Date.now(), title: 'from before' } };
   fs.writeFileSync(file, JSON.stringify(state));
   srv = await startServer();
-  assert.deepEqual((await api('/api/stats')).data, { add: 2, skip: 1, later: 0, unplayable: 0 });
-  n = (await calls()).length;
-  r = await undo('movie:1002');
+  await sleep(500);
+  assert.deepEqual((await admin.api('/api/stats')).data, { add: 2, skip: 1, later: 1, unplayable: 0 });
+  assert.equal((await alice.api('/api/stats')).data.later, 0);
+  let n = (await calls()).length;
+  const r = await admin.undo('movie:1002');
   assert.equal(r.status, 409);
   assert.equal((await callsSince(n)).length, 0, 'a late undo must not touch Seerr');
 
-  // Decided titles stay out of the feed
-  const trending = await drain('trending');
-  assert.ok(!trending.includes('movie:1002'));
-  const series = await drain('popular');
+  // Decided titles stay out of that person's feed
+  assert.ok(!(await admin.drain('trending')).includes('movie:1002'));
+  const series = await admin.drain('popular');
   assert.ok(!series.includes('tv:3001') && !series.includes('tv:3002'));
   assert.ok(series.some((k) => k.startsWith('tv:')));
 
-  // Clearing the skips brings them back
-  r = await api('/api/history/clear', { actions: ['skip'] });
-  assert.equal(r.data.cleared, 1);
+  // Clearing skips is per person too
+  assert.equal((await alice.api('/api/history/clear', { actions: ['skip'] })).data.cleared, 1);
+  assert.equal((await admin.api('/api/stats')).data.skip, 1);
+
+  // Another Seerr: everyone signs in again
+  n = (await admin.api('/api/settings', { seerrUrl: seerr.replace('127.0.0.1', 'localhost'), apiKey: 'secret-key' })).status;
+  assert.equal(n, 200);
+  assert.equal((await admin.api('/api/stats')).status, 401);
+  assert.equal((await alice.api('/api/stats')).status, 401);
   await stop(srv);
   console.log('api test: all passed');
 }
 
 main()
   .catch((e) => {
-    console.error('api test FAILED:', e.message);
-    for (const p of procs) if (p.log) console.error('--- log:\n' + p.log.slice(-2000));
+    console.error('api test FAILED:', e.stack || e.message);
+    for (const p of procs) if (p.log) console.error('--- log:\n' + p.log.slice(-2500));
     process.exitCode = 1;
   })
   .finally(() => {

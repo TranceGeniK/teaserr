@@ -4,7 +4,9 @@
 const http = require('node:http');
 const { CFG, PORT, SETTINGS, VERSION, configured, log } = require('./lib/config');
 const { sectionDefs } = require('./lib/lists');
-const { handle, viewerFor } = require('./lib/routes');
+const { handle } = require('./lib/routes');
+const { allSessions, loadSessions } = require('./lib/sessions');
+const { getViewer, keyOwner } = require('./lib/viewers');
 const { flushState, loadState } = require('./lib/state');
 
 // Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
@@ -17,8 +19,10 @@ if (!sectionDefs().some((d) => d.id === CFG.defaultSection)) {
 const server = http.createServer(handle);
 
 loadState();
+loadSessions();
 server.listen(PORT, () => {
-  if (configured()) viewerFor().catch(() => {}); // warm up the owner's feeds
+  // Warm up the feeds of the people signed in; the key's owner first, for the history from before.
+  if (configured()) keyOwner().catch(() => {}).finally(() => { for (const s of allSessions()) getViewer(s.uid, s.name); });
   log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up'));
 });
 

@@ -1,6 +1,5 @@
 'use strict';
 
-const $ = (id) => document.getElementById(id);
 const setup = new URLSearchParams(location.search).has('setup');
 
 const LANGUAGES = [
@@ -26,15 +25,6 @@ const ENV_NAMES = {
 };
 
 let current = null; // last settings from the server
-
-async function api(path, body) {
-  const res = await fetch(path, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-    : undefined);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
 
 function status(el, text, kind) {
   el.textContent = text;
@@ -104,8 +94,21 @@ function fill(s) {
   if (s.locked.includes('seerrUrl') && s.locked.includes('apiKey')) $('test').disabled = false;
 }
 
+// Settings that apply to everyone are a Seerr admin's to change: the others
+// see their own account, device and history.
+async function showAccount() {
+  const { user } = await api('api/auth/me');
+  if (!user) return;
+  $('account-name').textContent = `Signed in as ${user.name}${user.admin ? ' (Seerr admin)' : ''}`;
+  document.body.classList.toggle('not-admin', !user.admin);
+}
+$('signout').onclick = async () => {
+  await api('api/auth/signout', {});
+  location.href = 'signin.html';
+};
+
 async function loadUsers() {
-  if (!current?.configured) return;
+  if (!current?.configured || document.body.classList.contains('not-admin')) return;
   try {
     const { users } = await api('api/seerr/users');
     const sel = $('userId');
@@ -265,53 +268,13 @@ async function signIn(payload) {
   }
 }
 
-function plexClientId() {
-  let id = localStorage.getItem('reelseerr.plexClientId');
-  if (!id) {
-    // crypto.randomUUID() needs HTTPS; this works on plain http:// too.
-    id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('reelseerr.plexClientId', id);
-  }
-  return id;
-}
-
-// Plex's PIN sign-in, the same one Seerr uses: open Plex in a window, wait
-// for the PIN to get a token, hand the token to Seerr through our server.
+// Plex hands a token to Seerr through our server.
 async function plexSignIn(btn) {
   const r = $('test-result');
-  const popup = window.open('', 'plex-auth', 'width=600,height=720'); // now, while the click still counts
-  if (!popup) return status(r, '✗ The browser blocked the Plex window: allow pop-ups for this page.', 'err');
   try {
-    popup.document.title = 'Plex sign-in';
-    popup.document.body.style.cssText = 'margin:0;height:100vh;display:grid;place-items:center;background:#1f1f1f;color:#ccc;font:16px sans-serif';
-    popup.document.body.textContent = 'Opening Plex…';
-  } catch { /* cosmetic */ }
-  btn.disabled = true;
-  status(r, 'Waiting for Plex…', 'dim');
-  const headers = { Accept: 'application/json', 'X-Plex-Product': 'Reelseerr', 'X-Plex-Client-Identifier': plexClientId() };
-  try {
-    const res = await fetch('https://plex.tv/api/v2/pins?strong=true', { method: 'POST', headers });
-    if (!res.ok) throw new Error(`plex.tv answered ${res.status}`);
-    const pin = await res.json();
-    const q = new URLSearchParams({ clientID: headers['X-Plex-Client-Identifier'], code: pin.code, 'context[device][product]': 'Reelseerr' });
-    popup.location.href = `https://app.plex.tv/auth/#!?${q}`;
-    const started = Date.now();
-    let token = null;
-    while (!token) {
-      await new Promise((ok) => setTimeout(ok, 1000));
-      try {
-        token = (await (await fetch(`https://plex.tv/api/v2/pins/${pin.id}`, { headers })).json()).authToken || null;
-      } catch { /* try again */ }
-      if (!token && popup.closed) throw new Error('Plex sign-in cancelled');
-      if (!token && Date.now() - started > 5 * 60 * 1000) throw new Error('Plex sign-in timed out');
-    }
-    popup.close();
-    await signIn({ method: 'plex', authToken: token });
+    await signIn({ method: 'plex', authToken: await plexToken(btn, (text) => status(r, text, 'dim')) });
   } catch (e) {
-    if (!popup.closed) popup.close();
     status(r, `✗ ${e.message}`, 'err');
-  } finally {
-    btn.disabled = false;
   }
 }
 
@@ -423,6 +386,7 @@ for (const b of document.querySelectorAll('[data-clear]')) {
     document.title = 'Welcome · Reelseerr';
   }
   fill(s);
+  if (s.configured) await showAccount();
   loadUsers();
   loadStats();
   if (s.locked.includes('apiKey')) {

@@ -2,8 +2,6 @@
 // Shared state, the API helper, the trailer queue and the YouTube player.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-const $ = (id) => document.getElementById(id);
-
 const LOW_WATER = 3; // fetch more when the queue gets this short
 const STALL_MS = 9000; // a video that hasn't started by then is treated as broken
 
@@ -26,15 +24,6 @@ let emptyTimer = null;
 let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
 let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
-
-async function api(path, body) {
-  const res = await fetch(path, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-    : undefined);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
-  return data;
-}
 
 function fillQueue() {
   if (fetching || exhausted) return fetching;

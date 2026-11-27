@@ -704,6 +704,11 @@ body.page .topbar { margin-bottom: 8px; max-width: 680px; }
 #welcome h1 { margin-bottom: 6px; font-size: 34px; }
 #welcome p { margin: 0 0 22px; }
 body.setup .device-only { display: none; }
+body.not-admin #g-connection, body.not-admin #g-feed, body.not-admin .savebar { display: none; }
+#account-name { flex: 1; }
+.signin .methods { margin-bottom: 4px; }
+#admin-key { margin-top: 18px; font-size: 13px; color: var(--faint); }
+#admin-key summary { cursor: pointer; }
 body.setup .feed-more { display: none; }
 
 .group {

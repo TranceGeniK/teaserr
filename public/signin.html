@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" class="page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07060d">
+  <title>Sign in · Reelseerr</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page signin-page">
+  <header class="topbar">
+    <a class="brand" href="./"><img src="icon.svg" alt="">Reelseerr</a>
+  </header>
+
+  <main class="settings signin">
+    <h1>Who's watching?</h1>
+    <p class="dim lead-text">Sign in with your <span class="seerr-name">Seerr</span> account. What you skip and save for later is yours alone, and what you add is requested in your name, with your usual Seerr rights.</p>
+
+    <section class="group">
+      <div id="methods" class="methods">
+        <button type="button" class="method plex hidden" data-method="plex"><b>▶</b> Sign in with Plex</button>
+        <button type="button" class="method jellyfin hidden" data-method="jellyfin"><b>◆</b> <span>Sign in with <span class="srv">Jellyfin</span></span></button>
+        <button type="button" class="method local hidden" data-method="local"><b>@</b> <span><span class="seerr-name">Seerr</span> account</span></button>
+      </div>
+
+      <form id="cred" class="subform hidden" novalidate>
+        <label class="field">
+          <span id="cred-user-label">Email</span>
+          <input id="cred-user" type="text" autocomplete="username" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="cred-pass" type="password" autocomplete="current-password">
+        </label>
+        <div class="row"><button type="submit" class="primary">Sign in</button></div>
+      </form>
+      <span id="result" role="status"></span>
+
+      <details id="admin-key">
+        <summary>Admin: sign in with the API key</summary>
+        <form id="key-form" class="subform" novalidate>
+          <label class="field">
+            <span>Reelseerr's Seerr API key</span>
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false">
+            <small>For when no Seerr account works here, or to fix the connection. You're signed in as the key's owner.</small>
+          </label>
+          <div class="row"><button type="submit" class="pill">Sign in</button></div>
+        </form>
+      </details>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="plex.js"></script>
+  <script src="signin.js"></script>
+</body>
+</html>

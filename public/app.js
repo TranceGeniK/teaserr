@@ -71,6 +71,11 @@ $('btn-start').onclick = () => {
       location.replace('settings.html?setup=1');
       return;
     }
+    if (!cfg.user) {
+      goSignIn();
+      return;
+    }
+    $('landing-user').textContent = cfg.user.name;
     language = cfg.language;
     laterDays = cfg.laterDays || laterDays;
     if (cfg.sections?.length) sections = cfg.sections;

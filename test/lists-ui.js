@@ -1,6 +1,7 @@
 const { chromium } = require(process.argv[2]); const out = process.argv[3];
+const { signedIn } = require('./session');
 (async () => {
-  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome-stable', headless: true });
+  const b = await signedIn(await chromium.launch({ executablePath: '/usr/bin/google-chrome-stable', headless: true }));
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.route('**/api/action', (r) => r.abort());
   const p = await ctx.newPage();

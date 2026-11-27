@@ -1,7 +1,8 @@
 const { chromium } = require(process.argv[2]); const out = process.argv[3];
+const { signedIn } = require('./session');
 const VP = { desk: [1440, 900, false], tab: [820, 1180, true], port: [390, 844, true], land: [844, 390, true] };
 (async () => {
-  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome-stable', headless: true });
+  const b = await signedIn(await chromium.launch({ executablePath: '/usr/bin/google-chrome-stable', headless: true }));
   const only = process.argv[4] ? process.argv[4].split(',') : null;
   for (const [name, [w, h, mob]] of Object.entries(VP)) {
     if (only && !only.includes(name)) continue;
