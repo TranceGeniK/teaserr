@@ -628,6 +628,8 @@ body.pre #backdrop { display: none; }
   /* Too narrow for four in a row: two rows of two, a little shorter. */
   body.tiny #stage { --tap: 32px; }
   body.tiny #panel-foot { grid-template-columns: 1fr 1fr; }
+  /* "Tap for sound" needs the room until the first tap: back to one row. */
+  body.tiny #unmute:not(.hidden) ~ #panel-foot { grid-template-columns: repeat(4, 1fr); }
 
   /* The intro fits a phone held sideways. */
   #tour, #empty { padding: 10px 16px; }
@@ -882,5 +884,5 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img, #loading, #loading i { animation: none !important; }
+  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img, #loading, #loading i, #unmute { animation: none !important; }
 }

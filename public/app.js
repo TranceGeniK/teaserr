@@ -386,6 +386,8 @@ function switchSection(id) {
   delete parked[id];
   fetching = null;
   exhausted = false;
+  feedError = null; // the new section gets its own try
+  renderLandingNote();
   clearTimeout(emptyTimer);
   renderTabs();
   renderCards();
@@ -521,6 +523,7 @@ async function undo() {
 // ------------------------------------------------------------ toast
 
 let toastTimer = null;
+let toastMs = 4000;
 // kind picks the neon color: add, skip, later, undo, or error.
 function toast(msg, { undo: canUndo = false, error = false, kind = null, label = null } = {}) {
   const el = $('toast');
@@ -538,7 +541,8 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
   el.classList.remove('hidden');
   glitch(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, error ? 6000 : 4000);
+  toastMs = error ? 6000 : 4000;
+  toastTimer = setTimeout(hideToast, toastMs);
 }
 
 const hideToast = () => $('toast').classList.add('hidden');
@@ -547,7 +551,7 @@ for (const ev of ['pointerenter', 'focusin']) $('toast').addEventListener(ev, ()
 for (const ev of ['pointerleave', 'focusout']) {
   $('toast').addEventListener(ev, () => {
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, 2000);
+    toastTimer = setTimeout(hideToast, toastMs);
   });
 }
 
