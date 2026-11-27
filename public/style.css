@@ -127,6 +127,12 @@ a:hover { color: var(--link-hover); }
   overflow-x: auto;
   scrollbar-width: none;
 }
+/* Logo back to the landing page: a header above the tabs on desktop. */
+#home-link { flex: 0 0 100%; font-size: 16px; gap: 8px; margin: 0 0 6px; }
+#home-link img { width: 26px; height: 26px; }
+#home-link:hover span { color: var(--neon-pink-hi); text-shadow: 0 0 10px rgba(255, 43, 214, 0.6); }
+#home { display: none; } /* the logo does it; shown again in the compact landscape column */
+
 #empty-tabs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 #tabs button, #empty-tabs button {
   flex: none; border: 1px solid var(--border); border-radius: 0; padding: 6px 14px; cursor: pointer;
@@ -221,7 +227,9 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 .act.add:hover, .act.add.flash { background: var(--add-hover); }
 .act:disabled { opacity: 0.4; cursor: default; }
 
-#keys, #attribution { color: var(--ink-500); font-size: 12px; margin: 0; text-align: center; }
+#keys, #attribution { color: var(--ink-500); font-size: 12px; margin: 0; text-align: center; text-wrap: balance; }
+.hero .lead, .tour-card h2, .tour-card p, #empty h2, #empty p, .group small, .field small { text-wrap: pretty; }
+.hero .lead, .tour-card h2, #empty p { text-wrap: balance; }
 #attribution a { color: inherit; }
 
 #swipe-hint { display: none; color: var(--ink-500); font-size: 12px; margin: 0; text-align: center; }
@@ -296,7 +304,7 @@ body.pre #backdrop { display: none; }
   max-width: 1200px; width: 100%; margin: 0 auto; padding: 40px 0 34px;
 }
 .hero h2 { font-size: clamp(34px, 5.4vw, 60px); line-height: 1.04; margin: 0; letter-spacing: -0.025em; color: #fff; text-shadow: 0 2px 30px rgba(0, 0, 0, 0.4); }
-.hero .lead { color: var(--ink-300); font-size: 18px; margin: 0; max-width: 520px; }
+.hero .lead { color: var(--ink-300); font-size: 18px; margin: 0; max-width: 560px; }
 .hero-cta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 #landing-stats { margin: 0; font-size: 13px; }
 #hero-caption {
@@ -312,13 +320,13 @@ body.pre #backdrop { display: none; }
   margin: 26px 0 12px;
 }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }
 .card {
   --accent: var(--primary);
   text-align: left; border: 1px solid var(--border); border-radius: 0; padding: 14px;
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, var(--surface)), var(--surface) 70%);
   color: var(--fg); font: inherit; cursor: pointer;
-  display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; align-items: center;
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; column-gap: 12px; row-gap: 3px; align-items: start; align-content: start;
   transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
 }
 .card .card-ico {
@@ -375,13 +383,13 @@ body.pre #backdrop { display: none; }
 .tour-nav { display: flex; justify-content: space-between; align-items: center; }
 
 #toast {
-  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20;
+  position: fixed; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 20; width: var(--panel-w);
   background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--add-hover); border-radius: 0;
   padding: 10px 12px 10px 14px; display: flex; gap: 14px; align-items: center;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); max-width: calc(100vw - 32px);
 }
-#toast.error { border-left-color: var(--skip); }
-#toast-undo { border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; cursor: pointer; }
+#toast-msg { flex: 1; min-width: 0; }
+#toast-undo { flex: none; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; cursor: pointer; }
 #toast-undo:hover { color: var(--link-hover); }
 
 /* Portrait / narrow: video on top, details below, buttons pinned at the bottom. */
@@ -394,14 +402,25 @@ body.pre #backdrop { display: none; }
     padding: max(10px, env(safe-area-inset-top)) 0 max(14px, env(safe-area-inset-bottom));
   }
   #tabs { padding: 0 12px; flex-wrap: nowrap; }
+  #home-link {
+    flex: none; margin: 0 2px 0 -12px; padding: 0 8px 0 12px; position: sticky; left: -12px; z-index: 1;
+    background: linear-gradient(90deg, var(--bg) 80%, transparent);
+  }
+  #home-link span { display: none; }
   #screen { justify-content: flex-start; }
   #player-wrap { width: 100%; border-radius: 0; }
-  #panel { padding: 0 16px; justify-content: space-between; }
+  #panel { padding: 0 16px; justify-content: flex-start; gap: 12px; }
+  /* Details take the free space (scrolling if needed); controls stay together at the bottom. */
+  #info {
+    flex: 1 1 auto; padding-bottom: 18px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  }
   h1 { font-size: 22px; }
   #overview { font-size: 14px; }
   #keys { display: none; }
   #swipe-hint { display: block; }
-  #toast { bottom: calc(110px + env(safe-area-inset-bottom)); }
+  #hero-caption { display: none; }
+  #toast { left: 12px; right: 12px; width: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 700px) {
@@ -413,8 +432,52 @@ body.pre #backdrop { display: none; }
   .landing-main { padding: 0 18px max(28px, env(safe-area-inset-bottom)); }
   .cards { grid-template-columns: 1fr 1fr; gap: 10px; }
   .card { grid-template-columns: 1fr; row-gap: 6px; }
+  .card { grid-template-rows: auto auto 1fr; }
   .card .card-ico { grid-row: auto; width: 34px; height: 34px; font-size: 17px; }
+  .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .posters { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+}
+
+/* Desktop: a roomier side column. */
+@media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px) {
+  :root { --panel-w: clamp(380px, 30vw, 460px); }
+  #stage { gap: 22px 36px; padding: 28px 32px max(28px, env(safe-area-inset-bottom)); }
+  #player-wrap { width: min(100%, calc((100dvh - 56px) * 16 / 9)); }
+  #home-link { margin-bottom: 10px; }
+  #panel { gap: 18px; }
+  /* Fades out at the bottom when there's more to scroll. */
+  #info { padding: 0 6px 18px 0; mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+  h1 { font-size: 28px; margin: 14px 0 12px; }
+  #ratings { margin: 0 0 12px; }
+  #providers { margin: 0 0 14px; }
+  #meta { margin: 0 0 14px; }
+  #tagline { margin: 0 0 10px; }
+  #overview { line-height: 1.6; margin: 0 0 14px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  #overview.open { display: block; }
+  #overview.clamped { cursor: pointer; mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+  #overview.clamped:hover { color: #fff; }
+  /* Details above, controls below. */
+  #unmute, #profile-row { margin-top: 4px; }
+  #profile-row { border-top: 1px solid var(--ink-700); padding-top: 20px; }
+  #unmute:not(.hidden) + #profile-row { border-top: 0; padding-top: 0; margin-top: 0; }
+  #actions { gap: 12px; }
+  .act { padding: 16px 0; }
+  #keys { line-height: 1.7; }
+  #toast { right: 32px; bottom: max(28px, env(safe-area-inset-bottom)); }
+}
+@media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 821px) and (max-height: 940px) {
+  #tagline { display: none; }
+  #overview { -webkit-line-clamp: 4; }
+}
+/* Shorter desktop screens (720p, small laptops): keep the description in view. */
+@media (min-width: 901px) and (min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 820px) {
+  #keys, #tagline { display: none; }
+  #panel { gap: 14px; }
+  h1 { font-size: 24px; margin: 8px 0 10px; }
+  #meta { margin: 0 0 10px; }
+  #overview { -webkit-line-clamp: 3; margin: 0 0 10px; }
+  #profile-row { padding-top: 14px; }
+  .act { padding: 12px 0; }
 }
 
 #section-select { display: none; }
@@ -436,7 +499,10 @@ body.pre #backdrop { display: none; }
   #player-wrap { width: 100%; box-shadow: none; }
   #tabs { padding: 8px 0 0; flex-wrap: nowrap; gap: 4px; }
   #tabs button { padding: 4px 8px; font-size: 10.5px; }
-  #panel { padding: 0 0 8px; gap: 8px; justify-content: space-between; }
+  #home-link { margin: 0; padding: 0 4px 0 0; left: 0; }
+  #home-link img { width: 22px; height: 22px; }
+  #panel { padding: 0 0 8px; gap: 8px; justify-content: flex-start; }
+  #info { flex: 1 1 auto; mask-image: none; padding-bottom: 0; }
   .chip { font-size: 10px; padding: 1px 6px; }
   h1 { font-size: 16px; margin: 6px 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #meta { font-size: 11.5px; margin: 0 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -455,10 +521,15 @@ body.pre #backdrop { display: none; }
   .act .ico { font-size: 17px; }
   #swipe-hint { display: block; font-size: 10.5px; }
   #panel-foot .pill { padding: 3px 8px; font-size: 11px; }
-  #toast { bottom: 12px; left: auto; right: 12px; transform: none; font-size: 13px; }
+  /* In the side column, at the top: not over the video, not over the buttons. */
+  #toast {
+    top: max(8px, env(safe-area-inset-top)); bottom: auto; left: auto; right: max(8px, env(safe-area-inset-right));
+    width: var(--col-w, 240px); font-size: 12px; padding: 8px 10px; gap: 8px; flex-wrap: wrap;
+  }
 
   /* Narrow column (most phones): dropdown instead of tabs, stacked buttons. */
   body.compact #tabs { display: none; }
+  body.compact #home { display: inline-flex; }
   body.compact #stage { grid-template-rows: minmax(0, 1fr); grid-template-areas: "screen panel"; }
   body.compact #panel { padding-top: 8px; gap: 6px; }
   body.compact #section-select {
@@ -501,7 +572,7 @@ body.page {
   min-height: 100%; padding: 20px 20px 0;
   background: radial-gradient(ellipse at 50% -10%, rgba(255, 43, 214, 0.22), transparent 55%) no-repeat, var(--bg);
 }
-body.page .topbar { margin-bottom: 8px; }
+body.page .topbar { margin-bottom: 8px; max-width: 680px; }
 
 .settings { max-width: 680px; margin: 0 auto; padding-bottom: 40px; }
 .settings h1 { font-size: 30px; margin: 22px 0 18px; }
@@ -532,7 +603,7 @@ body.setup .feed-more { display: none; }
   font: inherit; color: var(--fg); background: var(--ink-700);
   border: 1px solid var(--ink-600); padding: 9px 12px; width: 100%;
 }
-.row.tight { gap: 8px; margin: 0; }
+.row.tight { gap: 8px; margin: 0; align-items: stretch; }
 .row.tight input { flex: 1; min-width: 0; }
 
 /* Ways to connect to Seerr: one neon tile per method, in the service's color. */
@@ -553,7 +624,8 @@ body.setup .feed-more { display: none; }
 .method.apikey { --c: var(--ink-500); }
 .subform { margin: 14px 0 0; padding: 14px 14px 4px; border-left: 2px solid var(--neon-cyan); background: rgba(0, 229, 255, 0.04); }
 #connect small strong { color: var(--ink-100); }
-#connected { font-size: 14px; margin: 0 0 14px; }
+#connected { font-size: 14px; margin: 0 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+#connected-msg { overflow-wrap: anywhere; }
 #found.ok { color: var(--add-hover); }
 
 .settings input::placeholder { color: var(--ink-400); }
@@ -627,8 +699,28 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 .tour-card { box-shadow: 0 0 0 1px rgba(255, 43, 214, 0.35), 0 0 60px rgba(255, 43, 214, 0.12), 0 30px 80px rgba(0, 0, 0, 0.7); }
 #tour-dots i.on { box-shadow: 0 0 10px var(--neon-pink); }
 
-#toast { border-left-color: var(--neon-lime); box-shadow: 0 0 20px rgba(57, 255, 136, 0.2), 0 10px 30px rgba(0, 0, 0, 0.6); }
-#toast.error { border-left-color: var(--neon-red); box-shadow: 0 0 20px rgba(255, 59, 92, 0.25), 0 10px 30px rgba(0, 0, 0, 0.6); }
+/* Neon toasts, colored by what just happened. */
+#toast {
+  --c: var(--neon-cyan);
+  background: color-mix(in srgb, var(--c) 9%, rgba(7, 6, 13, 0.94));
+  border: 1px solid var(--c); border-left-width: 4px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent), 0 0 22px color-mix(in srgb, var(--c) 45%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--c) 12%, transparent), 0 10px 30px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+}
+#toast[data-kind="add"] { --c: var(--neon-lime); }
+#toast[data-kind="skip"], #toast[data-kind="error"] { --c: var(--neon-red); }
+#toast[data-kind="later"] { --c: var(--neon-yellow); }
+#toast[data-kind="undo"], #toast[data-kind="info"] { --c: var(--neon-cyan); }
+.toast-label {
+  color: var(--c); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.85em; font-weight: 800;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--c) 70%, transparent);
+}
+#toast-undo {
+  color: var(--neon-cyan); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.85em; font-weight: 800;
+  border: 1px solid var(--neon-cyan); padding: 4px 10px; text-shadow: 0 0 8px rgba(0, 229, 255, 0.7);
+}
+#toast-undo:hover { background: rgba(0, 229, 255, 0.14); color: #fff; box-shadow: 0 0 12px rgba(0, 229, 255, 0.5); }
 
 .group h2::before { box-shadow: 0 0 10px var(--neon-pink); }
 .settings input:focus, .settings select:focus { border-color: var(--neon-cyan); box-shadow: var(--glow-cyan); }
@@ -641,3 +733,73 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 .check input:checked { border-color: var(--neon-pink); box-shadow: 0 0 10px rgba(255, 43, 214, 0.6); }
 .check input:checked::after { content: ""; width: 8px; height: 8px; background: var(--neon-pink); }
+
+/* Touch screens keep :hover after a tap: don't leave buttons lit up. */
+@media (hover: none) {
+  .act.skip:hover:not(.flash), .act.later:hover:not(.flash) { background: var(--surface); border-color: var(--border); box-shadow: none; }
+  .act.add:hover:not(.flash) { background: var(--add); }
+  .card:hover { transform: none; }
+  .card:hover:not([aria-checked="true"]) { border-color: var(--border); }
+  #tabs button:hover:not([aria-selected="true"]), #empty-tabs button:hover:not([aria-selected="true"]) { border-color: var(--border); color: var(--text); }
+}
+
+/* ---------- glitch ----------
+   Short, rare RGB-split flickers in the neon style. Never on the video
+   (nothing may cover the YouTube player), and off with reduced motion. */
+
+@keyframes glitch-text {
+  0%   { clip-path: inset(0 0 62% 0); translate: -4px 0; text-shadow: -2px 0 var(--neon-pink), 2px 0 var(--neon-cyan); }
+  12%  { clip-path: inset(52% 0 8% 0); translate: 4px 0; }
+  24%  { clip-path: inset(18% 0 46% 0); translate: -2px 0; text-shadow: 2px 0 var(--neon-pink), -2px 0 var(--neon-cyan); }
+  36%  { clip-path: inset(68% 0 0 0); translate: 2px 0; }
+  48%  { clip-path: inset(0); translate: 0; text-shadow: -1px 0 var(--neon-pink), 1px 0 var(--neon-cyan); }
+  100% { clip-path: inset(0); translate: 0; }
+}
+.glitch { animation: glitch-text 0.42s steps(1, end) both; }
+
+/* The hero headline twitches for a quarter of a second every 9 seconds. */
+@keyframes glitch-idle {
+  0%, 92.9%, 97.1%, 100% { translate: 0; skew: 0deg; }
+  93%  { translate: -3px 0; skew: -6deg; text-shadow: -3px 0 var(--neon-pink), 3px 0 var(--neon-cyan); }
+  94%  { translate: 4px 0; skew: 4deg; text-shadow: 3px 0 var(--neon-pink), -3px 0 var(--neon-cyan); }
+  95%  { translate: -1px 0; skew: 0deg; text-shadow: -1px 0 var(--neon-pink), 2px 0 var(--neon-cyan); }
+  96%  { translate: 2px 0; text-shadow: 1px 0 var(--neon-pink), -1px 0 var(--neon-cyan); }
+}
+.hero h2 { animation: glitch-idle 9s 2.5s infinite; }
+
+/* Backdrop change: the new image tears in as a few offset slices. */
+@keyframes glitch-img {
+  0%   { opacity: 1; clip-path: inset(22% 0 52% 0); translate: -14px 0; filter: hue-rotate(70deg) saturate(1.8); }
+  14%  { opacity: 1; clip-path: inset(62% 0 14% 0); translate: 10px 0; }
+  28%  { opacity: 1; clip-path: inset(6% 0 78% 0); translate: -6px 0; filter: hue-rotate(-50deg) saturate(1.6); }
+  42%  { opacity: 1; clip-path: inset(40% 0 34% 0); translate: 5px 0; }
+  56%  { clip-path: inset(0); translate: 0; filter: none; }
+  100% { clip-path: inset(0); translate: 0; }
+}
+.hero-img.glitch { animation: glitch-img 0.55s steps(1, end); }
+
+/* Logo: a twitch on hover, and now and then on its own. */
+@keyframes glitch-logo {
+  0%, 100% { translate: 0; }
+  20% { translate: -2px 1px; filter: drop-shadow(-2px 0 var(--neon-cyan)) drop-shadow(2px 0 var(--neon-pink)); }
+  40% { translate: 2px -1px; filter: drop-shadow(2px 0 var(--neon-cyan)) drop-shadow(-2px 0 var(--neon-pink)); }
+  60% { translate: -1px 0; filter: drop-shadow(-1px 0 var(--neon-cyan)) drop-shadow(1px 0 var(--neon-pink)); }
+}
+@keyframes glitch-logo-idle {
+  0%, 96%, 100% { translate: 0; }
+  97% { translate: -2px 1px; filter: drop-shadow(-2px 0 var(--neon-cyan)) drop-shadow(2px 0 var(--neon-pink)); }
+  98% { translate: 2px -1px; filter: drop-shadow(2px 0 var(--neon-cyan)) drop-shadow(-2px 0 var(--neon-pink)); }
+  99% { translate: -1px 0; }
+}
+.brand img { animation: glitch-logo-idle 11s 4s infinite; }
+.brand:hover img { animation: glitch-logo 0.35s steps(1, end) 2; }
+
+/* Faint scanlines over the hero backdrop. */
+.hero-shade::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img { animation: none !important; }
+}

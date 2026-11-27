@@ -159,8 +159,17 @@ function setMuted(m) {
 
 // ------------------------------------------------------------ feed flow
 
+// A short RGB-split flicker (CSS .glitch); restarts if already running.
+function glitch(el) {
+  if (!el) return;
+  el.classList.remove('glitch');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('glitch');
+}
+
 function render(item) {
   $('title').textContent = item.title;
+  glitch($('title').parentElement);
   $('year').textContent = item.year ? `(${item.year})` : '';
   $('btn-add').disabled = Boolean(item.status); // already requested or available
   $('reason').textContent = item.status ? (item.status === 5 ? 'Already available' : 'Already requested') : item.reason || '';
@@ -174,7 +183,11 @@ function render(item) {
   if (!item.released) meta.push('Not released yet');
   $('meta').textContent = meta.join(' · ');
   $('tagline').textContent = item.tagline;
-  $('overview').textContent = item.overview;
+  const ov = $('overview');
+  ov.textContent = item.overview;
+  ov.classList.remove('open');
+  // Long descriptions are clamped on desktop: click to read the rest.
+  requestAnimationFrame(() => ov.classList.toggle('clamped', ov.scrollHeight > ov.clientHeight + 2));
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
@@ -269,7 +282,8 @@ async function next() {
 function renderTabs() {
   // Same buttons in the tab bar and in the "nothing left" screen that covers it.
   for (const nav of [$('tabs'), $('empty-tabs')]) {
-    nav.replaceChildren(...sections.map((s, i) => {
+    const keep = nav.id === 'tabs' ? [$('home-link')] : []; // the logo stays first
+    nav.replaceChildren(...keep, ...sections.map((s, i) => {
       const b = document.createElement('button');
       b.textContent = s.label;
       b.role = 'tab';
@@ -387,7 +401,7 @@ function decide(action) {
   api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
       lastAction = { item, action };
-      toast(`${LABEL[action]}: ${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: true });
+      toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: true, kind: action, label: LABEL[action] });
     })
     .catch((e) => toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true }));
 }
@@ -399,7 +413,7 @@ async function undo() {
   try {
     await api('api/undo', { mediaType: item.mediaType, tmdbId: item.tmdbId });
     if (current) queue.unshift(current.item);
-    toast(`Back to ${item.title}`);
+    toast(item.title, { kind: 'undo', label: 'Back to' });
     show(item);
   } catch (e) {
     toast(`Couldn't undo: ${e.message}`, { error: true });
@@ -409,11 +423,22 @@ async function undo() {
 // ------------------------------------------------------------ toast
 
 let toastTimer = null;
-function toast(msg, { undo: canUndo = false, error = false } = {}) {
-  $('toast-msg').textContent = msg;
+// kind picks the neon color: add, skip, later, undo, or error.
+function toast(msg, { undo: canUndo = false, error = false, kind = null, label = null } = {}) {
+  const el = $('toast');
+  const text = $('toast-msg');
+  text.replaceChildren();
+  if (label) {
+    const b = document.createElement('b');
+    b.className = 'toast-label';
+    b.textContent = label;
+    text.append(b, ' ');
+  }
+  text.append(msg);
   $('toast-undo').classList.toggle('hidden', !canUndo);
-  $('toast').classList.toggle('error', error);
-  $('toast').classList.remove('hidden');
+  el.dataset.kind = error ? 'error' : kind || 'info';
+  el.classList.remove('hidden');
+  glitch(el);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.add('hidden'), error ? 6000 : 4000);
 }
@@ -425,6 +450,12 @@ $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
 $('toast-undo').onclick = undo;
 $('mute').onclick = () => setMuted(!muted);
+$('overview').onclick = (e) => {
+  const ov = e.currentTarget;
+  if (!ov.classList.contains('clamped') && !ov.classList.contains('open')) return;
+  ov.classList.toggle('open');
+  ov.classList.toggle('clamped', !ov.classList.contains('open'));
+};
 $('section-select').onchange = (e) => {
   switchSection(e.target.value);
   e.target.blur();
@@ -434,6 +465,7 @@ $('section-select').onchange = (e) => {
 // compact layout below ~210px.
 new ResizeObserver(([entry]) => {
   document.body.classList.toggle('compact', entry.contentRect.width < 210);
+  document.body.style.setProperty('--col-w', `${Math.round(entry.contentRect.width)}px`);
   document.body.classList.toggle('tiny', entry.contentRect.width < 120);
 }).observe($('panel'));
 
@@ -537,6 +569,8 @@ let heroTimer = null;
 let heroIdx = 0;
 let heroSig = '';
 
+let heroGlitchOk = false;
+
 function renderHero() {
   if (started) return;
   renderUpNext();
@@ -555,7 +589,12 @@ function renderHero() {
   const label = sections.find((s) => s.id === section)?.label || '';
   const show = (i) => {
     heroIdx = i;
-    box.querySelectorAll('.hero-img').forEach((el, j) => el.classList.toggle('on', j === i));
+    box.querySelectorAll('.hero-img').forEach((el, j) => {
+      el.classList.toggle('on', j === i);
+      el.classList.remove('glitch');
+    });
+    if (heroGlitchOk) glitch(box.children[i]); // not on the very first image
+    heroGlitchOk = true;
     const it = items[i];
     const cap = $('hero-caption');
     cap.replaceChildren();
@@ -642,6 +681,7 @@ function renderTour() {
   icon.textContent = st.icon;
   const h = document.createElement('h2');
   h.textContent = st.title;
+  h.className = 'glitch';
   const p = document.createElement('p');
   p.innerHTML = st.text; // static strings above, no user data
   el.append(icon, h, p);
@@ -758,7 +798,7 @@ window.addEventListener('popstate', () => {
   if (!started) begin({ route: r });
 });
 
-$('home').onclick = (e) => {
+$('home').onclick = $('home-link').onclick = (e) => {
   e.preventDefault();
   setRoute('#/', true);
   goLanding();
