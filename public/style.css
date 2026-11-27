@@ -117,6 +117,7 @@ a:hover { color: var(--link-hover); }
 #player-wrap {
   position: relative;
   width: min(100%, calc((100dvh - 48px) * 16 / 9));
+  width: round(down, min(100%, calc((100dvh - 48px) * 16 / 9)), 16px); /* whole-pixel height, see --vid-w */
   margin: 0 auto;
   aspect-ratio: 16 / 9;
   background: #000;
@@ -544,7 +545,8 @@ body.pre #backdrop { display: none; }
     --pad-y: 28px;
     --gap-x: 36px;
     --panel-min: clamp(380px, 29vw, 560px);
-    --vid-w: min(calc((100dvh - 2 * var(--pad-y)) * 16 / 9), calc(100vw - 64px - var(--gap-x) - var(--panel-min)));
+    --vid-raw: min(calc((100dvh - 2 * var(--pad-y)) * 16 / 9), calc(100vw - 64px - var(--gap-x) - var(--panel-min)));
+    --vid-w: var(--vid-raw);
     --panel-w: clamp(var(--panel-min), calc(100vw - 64px - var(--gap-x) - var(--vid-w)), 640px);
     /* Column height: the video's, but the details need about 860px when the video is short. */
     --col-h: min(calc(100dvh - 2 * var(--pad-y)), max(calc(var(--vid-w) * 9 / 16), 860px));
@@ -558,6 +560,10 @@ body.pre #backdrop { display: none; }
   }
   #player-wrap { width: 100%; }
   #home-link { margin-bottom: 10px; }
+  /* Whole-pixel video height (width a multiple of 16): with a fractional one,
+     Chrome rounds the iframe a pixel taller than the box and it hides the
+     outline's bottom edge. */
+  @supports (width: round(down, 10px, 16px)) { :root { --vid-w: round(down, var(--vid-raw), 16px); } }
   #panel { container: panel / inline-size; justify-content: flex-start; gap: clamp(14px, 2dvh, 22px); }
   /* Details fill the column; the description takes the room left (app.js). */
   #info { flex: 1 1 0; overflow: hidden; padding: 0 6px 0 0; }
