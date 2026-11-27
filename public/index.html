@@ -49,7 +49,8 @@
       <p id="keys">← undo · → skip · ↑ add · ↓ later · space pause · M mute · P profile · 1–5 sections</p>
       <p id="swipe-hint">Swipe the details: ← skip · → add</p>
       <div id="panel-foot">
-        <a href="#/" id="home" class="pill" title="Home">⌂</a>
+        <a href="#/" id="home" class="pill" title="Home" aria-label="Home">⌂</a>
+        <button id="undo" class="pill" title="Nothing to undo" disabled>↶<span class="lbl"> Undo</span></button>
         <button id="mute" class="pill" title="Mute (M)" aria-label="Toggle sound">🔊</button>
         <a href="settings.html" class="pill" title="Settings">⚙<span class="lbl"> Settings</span></a>
       </div>
@@ -114,7 +115,7 @@
     </div>
   </div>
 
-  <div id="toast" class="hidden"><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
+  <div id="toast" class="hidden"><span id="toast-msg" role="status"></span><button id="toast-undo">Undo</button></div>
 
   <script src="app.js"></script>
 </body>

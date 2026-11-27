@@ -457,6 +457,13 @@ const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
 let decideSeq = 0; // bumped by every decide(): only the latest reply may set lastAction
 let toastedSeq = 0; // newest decide() whose result is on screen
 
+// The last choice stays undoable from the Undo button once its message is gone.
+function setLastAction(a) {
+  lastAction = a;
+  $('undo').disabled = !a;
+  $('undo').title = a ? `Undo "${LABEL[a.action]}" for ${a.item.title} (←)` : 'Nothing to undo';
+}
+
 function decide(action) {
   if (!current) return;
   if (action === 'add' && $('btn-add').disabled) return; // already requested or available (swipes too)
@@ -466,22 +473,22 @@ function decide(action) {
   // Until this one is saved, an undo must not reach back to the previous choice;
   // and a slow reply (an add) must not take Undo over from a later choice.
   const seq = ++decideSeq;
-  lastAction = null;
+  setLastAction(null);
   $('toast-undo').classList.add('hidden');
   next();
   api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
       const latest = seq === decideSeq;
-      if (latest) lastAction = { item, action };
+      if (latest) setLastAction({ item, action });
       // A slow reply (an add) arriving after a later choice was confirmed covers
       // that toast and its Undo: then Undo must not act on a title no longer shown.
-      if (seq < toastedSeq) lastAction = null;
+      if (seq < toastedSeq) setLastAction(null);
       toastedSeq = Math.max(toastedSeq, seq);
       toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: latest, kind: action, label: LABEL[action] });
     })
     .catch((e) => {
       // Errors always show; Undo then no longer points at the title in the toast.
-      if (seq < toastedSeq) lastAction = null;
+      if (seq < toastedSeq) setLastAction(null);
       toastedSeq = Math.max(toastedSeq, seq);
       toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true });
     });
@@ -490,7 +497,7 @@ function decide(action) {
 async function undo() {
   if (!lastAction) return;
   const { item } = lastAction;
-  lastAction = null;
+  setLastAction(null);
   try {
     await api('api/undo', { mediaType: item.mediaType, tmdbId: item.tmdbId });
     toast(item.title, { kind: 'undo', label: 'Back to' });
@@ -527,7 +534,17 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
   el.classList.remove('hidden');
   glitch(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), error ? 6000 : 4000);
+  toastTimer = setTimeout(hideToast, error ? 6000 : 4000);
+}
+
+const hideToast = () => $('toast').classList.add('hidden');
+// It waits while pointed at or focused, so Undo can be reached without racing it.
+for (const ev of ['pointerenter', 'focusin']) $('toast').addEventListener(ev, () => clearTimeout(toastTimer));
+for (const ev of ['pointerleave', 'focusout']) {
+  $('toast').addEventListener(ev, () => {
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 2000);
+  });
 }
 
 // ------------------------------------------------------------ input
@@ -535,7 +552,7 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
 $('btn-skip').onclick = () => decide('skip');
 $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
-$('toast-undo').onclick = undo;
+$('toast-undo').onclick = $('undo').onclick = undo;
 $('empty-retry').onclick = retryFeed;
 $('landing-retry').onclick = async () => {
   $('landing-retry').disabled = true;
@@ -770,7 +787,7 @@ function tourSteps() {
     {
       icon: '↶',
       title: 'Changed your mind?',
-      text: 'Hit <b>Undo</b> in the message that pops up after each choice. An add can be undone for 10 minutes.',
+      text: 'Hit <b>Undo</b> in the message that pops up after each choice, or the <b>↶ Undo</b> button afterwards. An add can be undone for 10 minutes.',
       hint: touch ? 'Switch sections with the tabs at the top.' : '← undoes · 1–5 switch sections · M mutes.',
     },
   ];

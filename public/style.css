@@ -260,7 +260,7 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
   transition: background 0.15s, color 0.15s;
 }
 .pill:hover { background: var(--ink-700); color: #fff; }
-.pill:disabled { opacity: 0.5; cursor: default; }
+.pill:disabled { opacity: 0.45; cursor: default; }
 .primary {
   border: 1px solid var(--primary); border-radius: 0; padding: 10px 24px; font: inherit; font-weight: 700;
   background: var(--primary); color: #fff; cursor: pointer; transition: background 0.15s, transform 0.1s;
@@ -558,8 +558,12 @@ body.pre #backdrop { display: none; }
   /* In the side column, at the top: not over the video, not over the buttons. */
   #toast {
     top: max(8px, env(safe-area-inset-top)); bottom: auto; left: auto; right: max(8px, env(safe-area-inset-right));
-    width: var(--col-w, 240px); font-size: 12px; padding: 8px 10px; gap: 8px; flex-wrap: wrap;
+    width: var(--col-w, 240px); font-size: 12px; padding: 8px 10px; gap: 6px; flex-direction: column; align-items: stretch;
   }
+  /* Stacked: label, title (3 lines at most), then a full-width Undo. */
+  #toast-msg { flex: none; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .toast-label { display: block; }
+  #toast-undo { padding: 6px 10px; }
 
   /* Narrow column (most phones): dropdown instead of tabs, stacked buttons. */
   body.compact #tabs { display: none; }
@@ -587,12 +591,13 @@ body.pre #backdrop { display: none; }
   body.compact #actions { grid-template-columns: 1fr; gap: 5px; }
   body.compact .act { flex-direction: row; justify-content: center; gap: 6px; padding: 7px 0; font-size: 11px; }
   body.compact .act .ico { font-size: 15px; }
-  body.compact #panel-foot { gap: 4px; }
+  /* Home, Undo, sound, Settings: four equal icon buttons. */
+  body.compact #panel-foot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  body.compact #panel-foot .lbl { display: none; }
   body.compact #unmute { font-size: 10.5px; padding: 5px 4px; }
-  body.compact #panel-foot .pill { padding: 3px 6px; font-size: 10.5px; }
+  body.compact #panel-foot .pill { padding: 3px 0; font-size: 12px; justify-content: center; }
 
   body.tiny #section-select { letter-spacing: 0; font-size: 10px; padding: 4px 2px; }
-  body.tiny #panel-foot .lbl { display: none; }
   body.tiny .act { font-size: 10px; gap: 4px; }
 
   .hero { min-height: 100dvh; }
@@ -702,6 +707,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 
 .pill { background: rgba(7, 6, 13, 0.7); }
 .pill:hover { border-color: var(--neon-cyan); color: var(--neon-cyan-hi); box-shadow: var(--glow-cyan); background: rgba(7, 6, 13, 0.85); }
+.pill:disabled:hover { border-color: var(--border); color: var(--text); box-shadow: none; background: rgba(7, 6, 13, 0.7); }
 
 #tabs button, #empty-tabs button { background: rgba(15, 13, 26, 0.85); text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
 #tabs button:hover, #empty-tabs button:hover { border-color: var(--neon-cyan); color: var(--neon-cyan-hi); }
