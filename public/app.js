@@ -254,6 +254,8 @@ async function show(item) {
   render(item);
   setRoute(routeFor(item), false);
   await playerReady;
+  // Back on the landing page, or another title took over, while the player loaded.
+  if (!started || current?.item !== item) return;
   playVideo();
   if (queue.length < LOW_WATER) fillQueue();
 }
@@ -399,6 +401,7 @@ function chosenProfile(mediaType) {
 }
 
 const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
+let decideSeq = 0; // bumped by every decide(): only the latest reply may set lastAction
 
 function decide(action) {
   if (!current) return;
@@ -406,11 +409,17 @@ function decide(action) {
   const item = current.item;
   const prof = action === 'add' ? chosenProfile(item.mediaType) : null;
   flash($(`btn-${action}`));
+  // Until this one is saved, an undo must not reach back to the previous choice;
+  // and a slow reply (an add) must not take Undo over from a later choice.
+  const seq = ++decideSeq;
+  lastAction = null;
+  $('toast-undo').classList.add('hidden');
   next();
   api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
-      lastAction = { item, action };
-      toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: true, kind: action, label: LABEL[action] });
+      const latest = seq === decideSeq;
+      if (latest) lastAction = { item, action };
+      toast(`${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: latest, kind: action, label: LABEL[action] });
     })
     .catch((e) => toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true }));
 }
@@ -421,8 +430,14 @@ async function undo() {
   lastAction = null;
   try {
     await api('api/undo', { mediaType: item.mediaType, tmdbId: item.tmdbId });
-    if (current) queue.unshift(current.item);
     toast(item.title, { kind: 'undo', label: 'Back to' });
+    if (!started) {
+      // Undone from the toast on the landing page: first in line, not playing behind it.
+      queue.unshift(item);
+      renderHero();
+      return;
+    }
+    if (current) queue.unshift(current.item);
     show(item);
   } catch (e) {
     toast(`Couldn't undo: ${e.message}`, { error: true });
@@ -503,6 +518,11 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     map[k]();
   }
+});
+// A button keeps focus after a click, and Space "clicks" it on keyup in some
+// browsers: pausing with Space must not also skip/add the title again.
+document.addEventListener('keyup', (e) => {
+  if (started && e.key === ' ' && e.target.closest?.('button')) e.preventDefault();
 });
 
 // Clicking the YouTube player moves keyboard focus into its iframe, which

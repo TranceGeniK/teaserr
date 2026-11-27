@@ -77,6 +77,7 @@ let fileSettings = {};
 function loadSettings() {
   try {
     fileSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    if (!fileSettings || typeof fileSettings !== 'object' || Array.isArray(fileSettings)) throw new Error('not a JSON object');
   } catch (e) {
     if (e.code !== 'ENOENT') console.error('could not read settings.json:', e.message);
     fileSettings = {};
@@ -173,10 +174,28 @@ function loadState() {
     if (!ok(data) || !ok(data.decisions ?? {})) throw new Error('unexpected content');
     state = { ...data, decisions: {} };
     // Drop broken entries (e.g. hand edits) instead of failing on every lookup.
-    for (const [k, d] of Object.entries(data.decisions || {})) if (ok(d) && typeof d.action === 'string') state.decisions[k] = d;
+    // A missing time counts as long ago: "later" expires and an add can't be undone.
+    for (const [k, d] of Object.entries(data.decisions || {})) {
+      if (ok(d) && typeof d.action === 'string') state.decisions[k] = Number.isFinite(d.at) ? d : { ...d, at: 0 };
+    }
   } catch (e) {
-    if (e.code !== 'ENOENT') log('could not read state, starting fresh:', e.message);
+    if (e.code === 'ENOENT') return;
+    // The next save replaces the file: keep a copy of what couldn't be read.
+    const keep = `${STATE_FILE}.bad-${Date.now()}`;
+    try {
+      fs.copyFileSync(STATE_FILE, keep);
+      log(`could not read state (${e.message}), starting fresh; the old file is kept as ${keep}`);
+    } catch {
+      log('could not read state, starting fresh:', e.message);
+    }
   }
+}
+
+function writeStateSync() {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  const tmp = STATE_FILE + '.exit.tmp'; // not saveState()'s file, which may still be in flight
+  fs.writeFileSync(tmp, JSON.stringify(state));
+  fs.renameSync(tmp, STATE_FILE);
 }
 
 let saveTimer = null;
@@ -256,7 +275,8 @@ function makeRecSource() {
     seeds: null, // [{ mediaType, id, title? }]
     usedSeeds: new Set(),
     async loadSeeds() {
-      this.seeds = [];
+      const list = [];
+      this.seeds = list; // titles added meanwhile land here, ahead of the history
       try {
         const requestedBy = CFG.userId || (await seerr('GET', '/auth/me')).id;
         const r = await seerr('GET', '/request', {
@@ -264,10 +284,13 @@ function makeRecSource() {
         });
         for (const req of r.results || []) {
           const m = req.media;
-          if (m && (m.mediaType === 'movie' || m.mediaType === 'tv')) this.seeds.push({ mediaType: m.mediaType, id: m.tmdbId });
+          if (m && (m.mediaType === 'movie' || m.mediaType === 'tv')) list.push({ mediaType: m.mediaType, id: m.tmdbId });
         }
       } catch (e) {
-        log('could not load request history for recommendations:', e.message);
+        // Seerr hiccup: not "no requests". Throw so the source is retried
+        // shortly instead of being written off until the next reset.
+        if (this.seeds === list) this.seeds = null;
+        throw new Error(`could not load request history: ${e.message}`);
       }
     },
     addSeed(seed) {
@@ -284,6 +307,7 @@ function makeRecSource() {
     // fill the next twenty slots on its own.
     async refill() {
       if (!this.seeds) await this.loadSeeds();
+      if (!this.seeds) return true; // reset() meanwhile: load again on the next call
       const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
       if (!seeds.length) return false;
       const lists = await Promise.all(seeds.map((s) => this.fromSeed(s)));
@@ -337,6 +361,13 @@ const SECTION_DEFS = [
   { id: 'upcoming', label: 'Coming soon', pattern: ['upMovies', 'upTv'] },
   { id: 'popular', label: 'Popular', pattern: ['movies', 'tv'] },
 ];
+
+// Checked here, not in SETTINGS: loadSettings() runs before the sections exist.
+// An unknown saved value would otherwise make every later save fail.
+if (!SECTION_DEFS.some((d) => d.id === CFG.defaultSection)) {
+  console.error(`ignoring default section "${CFG.defaultSection}": no such section`);
+  CFG.defaultSection = SETTINGS.defaultSection[1];
+}
 
 const RESET_MS = 6 * 3600 * 1000;
 
@@ -670,6 +701,9 @@ function release(keys) {
     const h = handedOut.get(k);
     handedOut.delete(k);
     if (!h || h.gen !== feedGeneration || isDecided(k) || h.sec.ready.some((x) => x.key === k)) continue;
+    // Back in this section's ready pool: still reserved, so another section
+    // doesn't build and hand out the same title meanwhile.
+    served.set(k, Date.now());
     h.sec.ready.unshift(h.item);
   }
 }
@@ -718,7 +752,8 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
     let preexisting = true; // can't tell: be careful
     try {
       const mi = (await seerr('GET', `/${mediaType}/${tmdbId}`)).mediaInfo;
-      preexisting = Boolean(mi && (mi.externalServiceId != null || mi.externalServiceSlug || mi.status === 5 || mi.status === 4));
+      // Pending/processing too: someone else's request, which deleting the media would take with it.
+      preexisting = Boolean(mi && (mi.externalServiceId != null || mi.externalServiceSlug || !WANTED_STATUS.has(mi.status)));
     } catch (e) {
       log(`could not check ${key} before requesting:`, e.message);
     }
@@ -1067,16 +1102,23 @@ function send(res, status, data) {
 
 async function readJson(req) {
   if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new SeerrError(415, 'expected application/json');
-  let raw = '';
+  // Decode once at the end: a character split across chunks must not be mangled.
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1e5) throw new SeerrError(413, 'body too large');
+    size += chunk.length;
+    if (size > 1e5) throw new SeerrError(413, 'body too large');
+    chunks.push(chunk);
   }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  let data;
   try {
-    return JSON.parse(raw || '{}');
+    data = JSON.parse(raw || '{}');
   } catch {
     throw new SeerrError(400, 'invalid JSON');
   }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SeerrError(400, 'expected a JSON object');
+  return data;
 }
 
 async function serveStatic(res, urlPath) {
@@ -1180,8 +1222,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     clearTimeout(saveTimer);
     try {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-      fs.writeFileSync(STATE_FILE, JSON.stringify(state));
+      writeStateSync();
     } catch {
       /* best effort */
     }
