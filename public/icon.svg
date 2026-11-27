@@ -9,6 +9,6 @@
   <g filter="url(#glow)" fill="none" stroke-linecap="square">
     <rect x="96" y="160" width="320" height="220" stroke="#ff2bd6" stroke-width="22"/>
     <path d="M176 160l-36-56M336 160l36-56" stroke="#ff2bd6" stroke-width="20"/>
-    <path d="M226 222v96l84-48z" fill="#00e5ff" stroke="#00e5ff" stroke-width="8" stroke-linejoin="miter"/>
+    <path d="M220 222v96l84-48z" fill="#00e5ff" stroke="#00e5ff" stroke-width="8" stroke-linejoin="miter"/>
   </g>
 </svg>

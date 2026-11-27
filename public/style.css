@@ -144,8 +144,8 @@ body.loading #info > :not(#loading) { display: none; }
   overflow-x: auto;
   scrollbar-width: none;
 }
-/* Logo back to the landing page: a header above the tabs on desktop. */
-#home-link { flex: 0 0 100%; font-size: 16px; gap: 8px; margin: 0 0 6px; }
+/* Logo back to the landing page: in the top right corner, above the tabs, on desktop. */
+#home-link { flex: 0 0 100%; justify-content: flex-end; font-size: 16px; gap: 8px; margin: 0 0 6px; }
 #home-link img { width: 26px; height: 26px; }
 #home-link:hover span { color: var(--neon-pink-hi); text-shadow: 0 0 10px rgba(255, 43, 214, 0.6); }
 #home { display: none; } /* the logo does it; shown again in the compact landscape column */
@@ -156,6 +156,8 @@ body.loading #info > :not(#loading) { display: none; }
   font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: rgba(15, 13, 26, 0.7);
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
+/* Wide layouts: the tabs share the row instead of leaving a gap on the right. */
+#tabs button { flex: 1 1 auto; }
 #tabs button:hover, #empty-tabs button:hover { color: #fff; border-color: var(--ink-500); }
 #tabs button[aria-selected="true"], #empty-tabs button[aria-selected="true"] {
   color: #fff; background: var(--primary); border-color: var(--primary);
@@ -269,7 +271,7 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 
 /* Keyboard focus: the same neon ring everywhere (text fields keep their glow). */
 :focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
-.primary:focus-visible, .act.add:focus-visible { outline-color: #fff; outline-offset: 3px; }
+.primary:focus-visible { outline-color: #fff; outline-offset: 3px; }
 #tabs button:focus-visible, #home-link:focus-visible { outline-offset: -3px; } /* the tab row clips what sticks out */
 .poster:focus-visible { outline: none; }
 #overview:focus-visible { outline-offset: 4px; }
@@ -459,6 +461,7 @@ body.pre #backdrop { display: none; }
     padding: max(10px, env(safe-area-inset-top)) 0 max(14px, env(safe-area-inset-bottom));
   }
   #tabs { padding: 0 12px; flex-wrap: nowrap; }
+  #tabs button { flex: none; }
   #home-link {
     flex: none; margin: 0 2px 0 -12px; padding: 0 8px 0 12px; position: sticky; left: -12px; z-index: 1;
     background: linear-gradient(90deg, var(--bg) 80%, transparent);
@@ -595,6 +598,7 @@ body.pre #backdrop { display: none; }
   }
   #player-wrap { width: 100%; box-shadow: none; }
   #tabs { padding: 8px 0 0; flex-wrap: nowrap; gap: 4px; }
+  #tabs button { flex: none; }
   #tabs button { padding: 4px 8px; font-size: 10.5px; min-height: 32px; }
   #home-link { min-height: 32px; }
   #home-link { margin: 0; padding: 0 4px 0 0; left: 0; }
@@ -801,10 +805,13 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 .act { background: var(--surface); text-transform: uppercase; letter-spacing: 0.06em; font-size: 13px; }
 .act.skip .ico { color: var(--neon-red); text-shadow: 0 0 10px rgba(255, 59, 92, 0.8); }
 .act.later .ico { color: var(--neon-yellow); text-shadow: 0 0 10px rgba(255, 225, 77, 0.7); }
-.act.skip:hover, .act.skip.flash { background: rgba(255, 59, 92, 0.12); border-color: var(--neon-red); box-shadow: 0 0 0 1px var(--neon-red), 0 0 18px rgba(255, 59, 92, 0.45); }
-.act.later:hover, .act.later.flash { background: rgba(255, 225, 77, 0.1); border-color: var(--neon-yellow); box-shadow: 0 0 0 1px var(--neon-yellow), 0 0 18px rgba(255, 225, 77, 0.4); }
-.act.add { color: #00170a; border-color: var(--neon-lime); box-shadow: var(--glow-lime); }
-.act.add:hover, .act.add.flash { color: #00170a; }
+/* Outlined neon: the colour is in the border and its glow, never a filled block. */
+.act { --c: var(--fg); --rgb: 255, 255, 255; border-color: var(--c); box-shadow: 0 0 10px rgba(var(--rgb), 0.22), inset 0 0 12px rgba(var(--rgb), 0.06); transition: transform 0.1s, background 0.15s, box-shadow 0.15s; }
+.act.skip { --c: var(--neon-red); --rgb: 255, 59, 92; }
+.act.later { --c: var(--neon-yellow); --rgb: 255, 225, 77; }
+.act.add { --c: var(--neon-lime); --rgb: 57, 255, 136; background: var(--surface); color: var(--fg); }
+.act.add .ico { color: var(--neon-lime); text-shadow: 0 0 10px rgba(57, 255, 136, 0.8); }
+.act:hover:not(:disabled), .act.flash { background: rgba(var(--rgb), 0.1); box-shadow: 0 0 0 1px var(--c), 0 0 18px rgba(var(--rgb), 0.45), inset 0 0 14px rgba(var(--rgb), 0.12); }
 
 #profile-row.changed select { border-color: var(--neon-cyan); box-shadow: var(--glow-cyan); }
 
@@ -859,8 +866,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 
 /* Touch screens keep :hover after a tap: don't leave buttons lit up. */
 @media (hover: none) {
-  .act.skip:hover:not(.flash), .act.later:hover:not(.flash) { background: var(--surface); border-color: var(--border); box-shadow: none; }
-  .act.add:hover:not(.flash) { background: var(--add); }
+  .act:hover:not(.flash) { background: var(--surface); box-shadow: 0 0 10px rgba(var(--rgb), 0.22), inset 0 0 12px rgba(var(--rgb), 0.06); }
   .card:hover { transform: none; }
   .card:hover:not([aria-checked="true"]) { border-color: var(--border); }
   #tabs button:hover:not([aria-selected="true"]), #empty-tabs button:hover:not([aria-selected="true"]) { border-color: var(--border); color: var(--text); }
