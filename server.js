@@ -168,8 +168,12 @@ let state = { decisions: {} };
 
 function loadState() {
   try {
-    state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    state.decisions ||= {};
+    const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    const ok = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    if (!ok(data) || !ok(data.decisions ?? {})) throw new Error('unexpected content');
+    state = { ...data, decisions: {} };
+    // Drop broken entries (e.g. hand edits) instead of failing on every lookup.
+    for (const [k, d] of Object.entries(data.decisions || {})) if (ok(d) && typeof d.action === 'string') state.decisions[k] = d;
   } catch (e) {
     if (e.code !== 'ENOENT') log('could not read state, starting fresh:', e.message);
   }
@@ -1005,7 +1009,9 @@ async function signIn(b) {
     // Found through a container name: the browser can't open that, use Seerr's own address for links.
     const host = new URL(base).hostname;
     if (!host.includes('.') && host !== 'localhost' && main.data.applicationUrl && !CFG.seerrPublicUrl && !locked.has('seerrPublicUrl')) {
-      next.seerrPublicUrl = main.data.applicationUrl;
+      try {
+        next.seerrPublicUrl = SETTINGS.seerrPublicUrl[2](main.data.applicationUrl);
+      } catch { /* Seerr's Application URL isn't usable: links keep the internal address */ }
     }
     const out = await saveSettings(next);
     log(`connected to Seerr at ${base} by signing in (${b.method}) as ${name}`);
