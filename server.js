@@ -7,27 +7,103 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 
 // ---------------------------------------------------------------- config
+//
+// Settings come from three layers: defaults < /config/settings.json (edited
+// from the Settings page) < environment variables. Anything set through the
+// environment is locked in the UI.
 
-const env = (k, d) => (process.env[k] ?? '').trim() || d;
+const env = (k) => (process.env[k] ?? '').trim();
 
-const CFG = {
-  seerrUrl: env('SEERR_URL', '').replace(/\/+$/, ''),
-  seerrPublicUrl: env('SEERR_PUBLIC_URL', '').replace(/\/+$/, ''),
-  apiKey: env('SEERR_API_KEY', ''),
-  userId: Number(env('SEERR_USER_ID', '0')) || null,
-  language: env('LANGUAGE', 'en'),
-  mediaTypes: env('MEDIA_TYPES', 'movie,tv').split(',').map((s) => s.trim()).filter(Boolean),
-  port: Number(env('PORT', '8484')),
-  configDir: env('CONFIG_DIR', '/config'),
-  laterDays: Number(env('LATER_DAYS', '14')),
-  minQuality: Number(env('MIN_QUALITY', '720')),
+const PORT = Number(env('PORT') || 8484);
+const CONFIG_DIR = env('CONFIG_DIR') || '/config';
+const SETTINGS_FILE = path.join(CONFIG_DIR, 'settings.json');
+const VERSION = require('./package.json').version;
+
+const LANG_RE = /^[a-z]{2}(-[A-Z]{2})?$/;
+const QUALITIES = [0, 360, 480, 720, 1080];
+const trimUrl = (s) => String(s || '').trim().replace(/\/+$/, '');
+
+// key: [env var, default, parse(raw) -> value or throws]
+const SETTINGS = {
+  seerrUrl: ['SEERR_URL', '', (v) => checkUrl(trimUrl(v), 'Seerr URL', true)],
+  seerrPublicUrl: ['SEERR_PUBLIC_URL', '', (v) => checkUrl(trimUrl(v), 'Seerr public URL', false)],
+  apiKey: ['SEERR_API_KEY', '', (v) => String(v || '').trim()],
+  userId: ['SEERR_USER_ID', null, (v) => (v === '' || v == null || Number(v) === 0 ? null : posInt(v, 'Seerr user ID'))],
+  language: ['LANGUAGE', 'en', (v) => { if (!LANG_RE.test(String(v))) throw bad('Language must look like "en" or "pt-BR"'); return String(v); }],
+  mediaTypes: ['MEDIA_TYPES', ['movie', 'tv'], (v) => {
+    const list = (Array.isArray(v) ? v : String(v).split(',')).map((s) => String(s).trim()).filter(Boolean);
+    if (!list.length || list.some((t) => t !== 'movie' && t !== 'tv')) throw bad('Media types must be movie, tv, or both');
+    return [...new Set(list)];
+  }],
+  laterDays: ['LATER_DAYS', 14, (v) => { const n = posInt(v, '"Later" duration'); if (n > 365) throw bad('"Later" is at most 365 days'); return n; }],
+  minQuality: ['MIN_QUALITY', 720, (v) => { const n = Number(v); if (!QUALITIES.includes(n)) throw bad(`Minimum quality must be one of ${QUALITIES.join(', ')}`); return n; }],
+  defaultSection: ['DEFAULT_SECTION', 'trending', (v) => String(v)], // checked against the sections below
 };
 
-if (!CFG.seerrUrl || !CFG.apiKey) {
-  console.error('SEERR_URL and SEERR_API_KEY are required.');
-  process.exit(1);
+function bad(message) {
+  const e = new Error(message);
+  e.status = 400;
+  return e;
 }
-if (!CFG.seerrPublicUrl) CFG.seerrPublicUrl = CFG.seerrUrl;
+function posInt(v, name) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw bad(`${name} must be a positive whole number`);
+  return n;
+}
+function checkUrl(v, name, required) {
+  if (!v) {
+    if (required) throw bad(`${name} is required`);
+    return '';
+  }
+  let u;
+  try {
+    u = new URL(v);
+  } catch {
+    throw bad(`${name} is not a valid URL`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad(`${name} must start with http:// or https://`);
+  return v;
+}
+
+const CFG = {};
+const locked = new Set(); // keys set through the environment
+let fileSettings = {};
+
+function loadSettings() {
+  try {
+    fileSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error('could not read settings.json:', e.message);
+    fileSettings = {};
+  }
+  for (const [key, [envName, def, parse]] of Object.entries(SETTINGS)) {
+    let value = def;
+    if (key in fileSettings) {
+      try {
+        value = parse(fileSettings[key]);
+      } catch (e) {
+        console.error(`ignoring settings.json ${key}: ${e.message}`);
+      }
+    }
+    const raw = env(envName);
+    if (raw) {
+      try {
+        value = parse(raw);
+        locked.add(key);
+      } catch (e) {
+        console.error(`ignoring ${envName}: ${e.message}`);
+      }
+    }
+    CFG[key] = value;
+  }
+  // An API key from the environment must never be sent to a URL typed in the UI.
+  if (locked.has('apiKey')) locked.add('seerrUrl');
+}
+
+const configured = () => Boolean(CFG.seerrUrl && CFG.apiKey);
+const publicSeerrUrl = () => CFG.seerrPublicUrl || CFG.seerrUrl;
+
+loadSettings();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -40,13 +116,14 @@ class SeerrError extends Error {
   }
 }
 
-async function seerr(method, p, { query, body } = {}) {
-  const url = new URL(CFG.seerrUrl + '/api/v1' + p);
+async function seerr(method, p, { query, body, base = CFG.seerrUrl, key = CFG.apiKey } = {}) {
+  if (!base || !key) throw new SeerrError(503, 'Reelseerr is not connected to Seerr yet');
+  const url = new URL(base + '/api/v1' + p);
   for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, String(v));
   const res = await fetch(url, {
     method,
     headers: {
-      'X-Api-Key': CFG.apiKey,
+      'X-Api-Key': key,
       Accept: 'application/json',
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -80,7 +157,7 @@ async function details(mediaType, id) {
 
 // ---------------------------------------------------------------- state (decisions)
 
-const STATE_FILE = path.join(CFG.configDir, 'state.json');
+const STATE_FILE = path.join(CONFIG_DIR, 'state.json');
 // decisions: { "movie:123": { action: "add"|"skip"|"later"|"unplayable", at: ms, title, requestId? } }
 let state = { decisions: {} };
 
@@ -98,7 +175,7 @@ function saveState() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     try {
-      await fsp.mkdir(CFG.configDir, { recursive: true });
+      await fsp.mkdir(CONFIG_DIR, { recursive: true });
       const tmp = STATE_FILE + '.tmp';
       await fsp.writeFile(tmp, JSON.stringify(state));
       await fsp.rename(tmp, STATE_FILE);
@@ -353,7 +430,7 @@ function toItem(c, d, videos) {
     backdrop: d.backdropPath ? `https://image.tmdb.org/t/p/w1280${d.backdropPath}` : null,
     videos,
     reason: c.reason,
-    seerrLink: `${CFG.seerrPublicUrl}/${c.mediaType}/${c.id}`,
+    seerrLink: `${publicSeerrUrl()}/${c.mediaType}/${c.id}`,
   };
 }
 
@@ -410,7 +487,36 @@ function feed(sec, n, exclude) {
 
 // ---------------------------------------------------------------- actions
 
-async function act({ mediaType, tmdbId, action, title }) {
+// ---------------------------------------------------------------- quality profiles
+
+// The default (non-4K) Radarr/Sonarr server of each media type, with its
+// quality profiles, so a request can use another profile than the default.
+let profilesCache = { t: 0, data: null };
+const PROFILES_TTL = 10 * 60 * 1000;
+
+async function profiles() {
+  if (profilesCache.data && Date.now() - profilesCache.t < PROFILES_TTL) return profilesCache.data;
+  const data = { movie: null, tv: null };
+  await Promise.all(Object.entries({ movie: 'radarr', tv: 'sonarr' }).map(async ([type, svc]) => {
+    try {
+      const servers = await seerr('GET', `/service/${svc}`);
+      const server = servers.find((x) => x.isDefault && !x.is4k) || servers.find((x) => !x.is4k);
+      if (!server) return;
+      const info = await seerr('GET', `/service/${svc}/${server.id}`);
+      data[type] = {
+        serverId: server.id,
+        defaultProfileId: server.activeProfileId,
+        profiles: (info.profiles || []).map((p) => ({ id: p.id, name: p.name })),
+      };
+    } catch (e) {
+      log(`could not load ${svc} profiles (profile picker disabled for ${type}):`, e.message);
+    }
+  }));
+  profilesCache = { t: Date.now(), data };
+  return data;
+}
+
+async function act({ mediaType, tmdbId, action, title, profileId }) {
   const key = `${mediaType}:${tmdbId}`;
   if (!['movie', 'tv'].includes(mediaType) || !Number.isInteger(tmdbId)) throw new SeerrError(400, 'bad media');
   served.delete(key);
@@ -419,10 +525,23 @@ async function act({ mediaType, tmdbId, action, title }) {
     const body = { mediaType, mediaId: tmdbId };
     if (mediaType === 'tv') body.seasons = 'all';
     if (CFG.userId) body.userId = CFG.userId;
+    let profileName = null;
+    if (profileId != null) {
+      // Only send a profile that differs from the default: that needs Seerr's
+      // "advanced request" permission, the default doesn't.
+      const p = (await profiles())[mediaType];
+      const prof = p?.profiles.find((x) => x.id === Number(profileId));
+      if (!prof) throw new SeerrError(400, 'unknown quality profile');
+      if (prof.id !== p.defaultProfileId) {
+        body.serverId = p.serverId;
+        body.profileId = prof.id;
+        profileName = prof.name;
+      }
+    }
     const req = await seerr('POST', '/request', { body });
     state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id };
     for (const src of recSources) src.addSeed({ mediaType, id: tmdbId, title });
-    log(`requested ${key} ${title || ''} (request ${req?.id})`);
+    log(`requested ${key} ${title || ''} (request ${req?.id}${profileName ? `, profile ${profileName}` : ''})`);
   } else if (['skip', 'later', 'unplayable'].includes(action)) {
     state.decisions[key] = { action, at: Date.now(), title };
   } else if (action === 'seen') {
@@ -462,6 +581,127 @@ async function undo({ mediaType, tmdbId }) {
   delete state.decisions[key];
   saveState();
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- settings API
+
+const SECTION_LIST = () => SECTION_DEFS.map(({ id, label }) => ({ id, label }));
+
+function publicSettings() {
+  const values = {};
+  for (const k of Object.keys(SETTINGS)) if (k !== 'apiKey') values[k] = CFG[k];
+  return {
+    values,
+    apiKeySet: Boolean(CFG.apiKey), // the key itself never leaves the server
+    locked: [...locked],
+    configured: configured(),
+    sections: SECTION_LIST(),
+    qualities: QUALITIES,
+    version: VERSION,
+  };
+}
+
+async function testConnection(base, key) {
+  let status;
+  try {
+    status = await seerr('GET', '/status', { base, key });
+  } catch (e) {
+    const why = e instanceof SeerrError ? e.message : e.cause?.code || e.message;
+    throw bad(`Can't reach Seerr at ${base} (${why})`);
+  }
+  let me;
+  try {
+    me = await seerr('GET', '/auth/me', { base, key });
+  } catch (e) {
+    throw bad(e.status === 401 || e.status === 403 ? 'Seerr rejected this API key' : `Seerr error: ${e.message}`);
+  }
+  return {
+    version: status?.version || null,
+    user: me.displayName || me.username || me.email || `user ${me.id}`,
+    userId: me.id,
+    admin: (Number(me.permissions) & 2) === 2,
+  };
+}
+
+// The stored key is only ever used against the stored URL.
+function keyFor(base, typedKey) {
+  if (typedKey) return typedKey;
+  if (base === CFG.seerrUrl && CFG.apiKey) return CFG.apiKey;
+  throw bad('Enter the API key');
+}
+
+const FEED_KEYS = ['seerrUrl', 'apiKey', 'userId', 'language', 'mediaTypes', 'minQuality'];
+
+function resetFeeds() {
+  profilesCache = { t: 0, data: null };
+  for (const sec of sections.values()) maybeResetSection(sec, true);
+  detailsCache.clear();
+  served.clear();
+}
+
+async function saveSettings(body) {
+  const next = {};
+  for (const [key, [, , parse]] of Object.entries(SETTINGS)) {
+    if (!(key in body) || locked.has(key)) continue;
+    if (key === 'apiKey' && !body.apiKey) continue; // left blank = keep the saved key
+    next[key] = parse(body[key]);
+  }
+  if ('defaultSection' in next && !SECTION_DEFS.some((d) => d.id === next.defaultSection)) throw bad('Unknown section');
+
+  const urlChanged = 'seerrUrl' in next && next.seerrUrl !== CFG.seerrUrl;
+  if (urlChanged && !next.apiKey) throw bad('Enter the API key again when changing the Seerr URL');
+  const connChanged = urlChanged || ('apiKey' in next && next.apiKey !== CFG.apiKey);
+  if (connChanged || !configured()) {
+    const base = next.seerrUrl ?? CFG.seerrUrl;
+    const key = next.apiKey ?? CFG.apiKey;
+    if (!base || !key) throw bad('Seerr URL and API key are required');
+    await testConnection(base, key);
+  }
+
+  fileSettings = { ...fileSettings, ...next };
+  await fsp.mkdir(CONFIG_DIR, { recursive: true });
+  const tmp = SETTINGS_FILE + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(fileSettings, null, 2), { mode: 0o600 });
+  await fsp.rename(tmp, SETTINGS_FILE);
+
+  const feedChanged = FEED_KEYS.some((k) => k in next && JSON.stringify(next[k]) !== JSON.stringify(CFG[k]));
+  Object.assign(CFG, next);
+  if (feedChanged) resetFeeds();
+  log('settings saved:', Object.keys(next).map((k) => (k === 'apiKey' ? 'apiKey=***' : `${k}=${JSON.stringify(next[k])}`)).join(' '));
+  return publicSettings();
+}
+
+async function seerrUsers() {
+  try {
+    const r = await seerr('GET', '/user', { query: { take: 200, sort: 'displayname' } });
+    return (r.results || []).map((u) => ({ id: u.id, name: u.displayName || u.username || u.email || `user ${u.id}` }));
+  } catch {
+    return []; // needs an API key allowed to list users
+  }
+}
+
+function stats() {
+  const counts = { add: 0, skip: 0, later: 0, unplayable: 0 };
+  for (const key of Object.keys(state.decisions)) {
+    if (!isDecided(key)) continue; // also drops expired entries
+    const a = state.decisions[key].action;
+    if (a in counts) counts[a] += 1;
+  }
+  return counts;
+}
+
+function clearHistory(actions) {
+  const wanted = new Set((Array.isArray(actions) ? actions : []).filter((a) => ['skip', 'later', 'unplayable'].includes(a)));
+  let n = 0;
+  for (const [key, d] of Object.entries(state.decisions)) {
+    if (wanted.has(d.action)) {
+      delete state.decisions[key];
+      n += 1;
+    }
+  }
+  saveState();
+  resetFeeds();
+  return { cleared: n, stats: stats() };
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -508,10 +748,29 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname === '/api/config' && req.method === 'GET') {
       return send(res, 200, {
+        configured: configured(),
         language: CFG.language,
-        seerrUrl: CFG.seerrPublicUrl,
+        defaultSection: CFG.defaultSection,
+        laterDays: CFG.laterDays,
+        seerrUrl: publicSeerrUrl(),
         sections: SECTION_DEFS.filter((d) => d.pattern.some(sourceAllowed)).map(({ id, label }) => ({ id, label })),
+        stats: stats(),
+        version: VERSION,
       });
+    }
+    if (url.pathname === '/api/settings' && req.method === 'GET') return send(res, 200, publicSettings());
+    if (url.pathname === '/api/settings' && req.method === 'POST') return send(res, 200, await saveSettings(await readJson(req)));
+    if (url.pathname === '/api/settings/test' && req.method === 'POST') {
+      const b = await readJson(req);
+      const base = locked.has('seerrUrl') ? CFG.seerrUrl : checkUrl(trimUrl(b.seerrUrl), 'Seerr URL', true);
+      return send(res, 200, await testConnection(base, keyFor(base, locked.has('apiKey') ? '' : String(b.apiKey || '').trim())));
+    }
+    if (url.pathname === '/api/profiles' && req.method === 'GET') return send(res, 200, await profiles());
+    if (url.pathname === '/api/seerr/users' && req.method === 'GET') return send(res, 200, { users: await seerrUsers() });
+    if (url.pathname === '/api/stats' && req.method === 'GET') return send(res, 200, stats());
+    if (url.pathname === '/api/history/clear' && req.method === 'POST') return send(res, 200, clearHistory((await readJson(req)).actions));
+    if (url.pathname.startsWith('/api/') && ['/api/feed', '/api/action', '/api/undo'].includes(url.pathname) && !configured()) {
+      return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
     }
     if (url.pathname === '/api/feed' && req.method === 'GET') {
       const n = Math.min(Math.max(Number(url.searchParams.get('n')) || 4, 1), 10);
@@ -531,20 +790,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
     send(res, 404, { error: 'not found' });
   } catch (e) {
-    const status = e instanceof SeerrError ? e.status : 500;
+    const status = e.status || 500;
     if (status >= 500) log(`${req.method} ${url.pathname} failed:`, e.message);
     send(res, status >= 400 && status < 600 ? status : 500, { error: e.message });
   }
 });
 
 loadState();
-server.listen(CFG.port, () => log(`Reelseerr listening on :${CFG.port}, Seerr at ${CFG.seerrUrl}, language ${CFG.language}`));
+server.listen(PORT, () => log(`Reelseerr ${VERSION} listening on :${PORT}` + (configured() ? `, Seerr at ${CFG.seerrUrl}, language ${CFG.language}` : ', not connected to Seerr yet: open the page to set it up')));
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     clearTimeout(saveTimer);
     try {
-      fs.mkdirSync(CFG.configDir, { recursive: true });
+      fs.mkdirSync(CONFIG_DIR, { recursive: true });
       fs.writeFileSync(STATE_FILE, JSON.stringify(state));
     } catch {
       /* best effort */

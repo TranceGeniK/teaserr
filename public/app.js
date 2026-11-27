@@ -17,9 +17,11 @@ let stallTimer = null;
 let muted = localStorage.getItem('reelseerr.muted') === '1';
 let language = 'en';
 let sections = [{ id: 'foryou', label: 'For you' }];
-let section = localStorage.getItem('reelseerr.section') || 'foryou';
+let section = 'trending';
+let laterDays = 14;
 let generation = 0; // bumped on section switch, so stale fetches are ignored
 let emptyTimer = null;
+let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
 
 // ------------------------------------------------------------ API
@@ -150,7 +152,7 @@ function togglePause() {
 function setMuted(m) {
   muted = m;
   localStorage.setItem('reelseerr.muted', m ? '1' : '0');
-  $('mute').textContent = $('mute-m').textContent = m ? '🔇' : '🔊';
+  $('mute').textContent = m ? '🔇' : '🔊';
   if (player?.mute) m ? player.mute() : player.unMute();
 }
 
@@ -170,6 +172,7 @@ function render(item) {
   $('tagline').textContent = item.tagline;
   $('overview').textContent = item.overview;
   $('seerr-link').href = item.seerrLink;
+  renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
   $('info').scrollTop = 0;
   document.title = `${item.title} · Reelseerr`;
@@ -229,13 +232,13 @@ function switchSection(id) {
   if (keys.length) api('api/release', { keys }).catch(() => {});
   heldKey = current?.item.key || null;
   section = id;
-  localStorage.setItem('reelseerr.section', id);
   generation += 1;
   queue = [];
   fetching = null;
   exhausted = false;
   clearTimeout(emptyTimer);
   renderTabs();
+  renderCards();
   if (started) next();
   else fillQueue();
 }
@@ -245,17 +248,53 @@ function flash(btn) {
   setTimeout(() => btn.classList.remove('flash'), 250);
 }
 
+// ------------------------------------------------------------ quality profile
+
+// Reset to the server's default for every trailer; a change only applies to it.
+function renderProfiles(mediaType) {
+  const p = profileInfo[mediaType];
+  const row = $('profile-row');
+  if (!p || p.profiles.length < 2) {
+    row.classList.add('hidden');
+    return;
+  }
+  const sel = $('profile');
+  sel.replaceChildren(...p.profiles.map((x) => {
+    const o = document.createElement('option');
+    o.value = String(x.id);
+    o.textContent = x.id === p.defaultProfileId ? `${x.name} (default)` : x.name;
+    return o;
+  }));
+  sel.value = String(p.defaultProfileId);
+  row.classList.remove('hidden');
+  row.classList.remove('changed');
+}
+
+$('profile').onchange = (e) => {
+  const p = profileInfo[current?.item.mediaType];
+  $('profile-row').classList.toggle('changed', Boolean(p) && Number(e.target.value) !== p.defaultProfileId);
+  e.target.blur(); // give the arrow keys back to the shortcuts
+};
+
+function chosenProfile(mediaType) {
+  const p = profileInfo[mediaType];
+  if (!p || $('profile-row').classList.contains('hidden')) return null;
+  const id = Number($('profile').value);
+  return id === p.defaultProfileId ? null : p.profiles.find((x) => x.id === id) || null;
+}
+
 const LABEL = { add: 'Requested', skip: 'Skipped', later: 'Saved for later' };
 
 function decide(action) {
   if (!current) return;
   const item = current.item;
+  const prof = action === 'add' ? chosenProfile(item.mediaType) : null;
   flash($(`btn-${action}`));
   next();
-  api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title })
+  api('api/action', { mediaType: item.mediaType, tmdbId: item.tmdbId, action, title: item.title, profileId: prof?.id })
     .then(() => {
       lastAction = { item, action };
-      toast(`${LABEL[action]}: ${item.title}`, { undo: true });
+      toast(`${LABEL[action]}: ${item.title}${prof ? ` (${prof.name})` : ''}`, { undo: true });
     })
     .catch((e) => toast(`Couldn't ${action === 'add' ? 'request' : action} ${item.title}: ${e.message}`, { error: true }));
 }
@@ -292,10 +331,14 @@ $('btn-skip').onclick = () => decide('skip');
 $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
 $('toast-undo').onclick = undo;
-$('mute').onclick = $('mute-m').onclick = () => setMuted(!muted);
+$('mute').onclick = () => setMuted(!muted);
 
 document.addEventListener('keydown', (e) => {
   if (!started || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('select, input, textarea')) {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
   const k = e.key.toLowerCase();
   const map = {
     arrowright: () => decide('skip'), j: () => decide('skip'),
@@ -304,6 +347,11 @@ document.addEventListener('keydown', (e) => {
     arrowleft: undo, z: undo, backspace: undo,
     ' ': togglePause, k: togglePause,
     m: () => setMuted(!muted),
+    p: () => {
+      if ($('profile-row').classList.contains('hidden')) return;
+      $('profile').focus();
+      try { $('profile').showPicker(); } catch { /* focus is enough */ }
+    },
   };
   if (/^[1-9]$/.test(k) && sections[k - 1]) map[k] = () => switchSection(sections[k - 1].id);
   if (map[k]) {
@@ -347,13 +395,132 @@ window.addEventListener('pagehide', () => {
   if (keys.length) navigator.sendBeacon('api/release', new Blob([JSON.stringify({ keys })], { type: 'application/json' }));
 });
 
-$('btn-start').onclick = async () => {
-  // A user gesture is required before the browser lets videos play with sound.
+// ------------------------------------------------------------ landing
+
+const SECTION_BLURB = {
+  trending: "What everyone's watching this week",
+  upcoming: 'Movies and series coming soon',
+  recommended: "Based on what you've requested",
+  popular: 'Crowd favourites right now',
+  foryou: 'A bit of everything',
+};
+
+function renderCards() {
+  $('section-cards').replaceChildren(...sections.map((s) => {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.role = 'radio';
+    b.setAttribute('aria-checked', String(s.id === section));
+    const t = document.createElement('strong');
+    t.textContent = s.label;
+    const d = document.createElement('span');
+    d.textContent = SECTION_BLURB[s.id] || '';
+    b.append(t, d);
+    b.onclick = () => switchSection(s.id);
+    return b;
+  }));
+}
+
+function renderStats(st) {
+  if (!st) return;
+  const parts = [];
+  if (st.add) parts.push(`${st.add} requested`);
+  if (st.skip) parts.push(`${st.skip} skipped`);
+  if (st.later) parts.push(`${st.later} saved for later`);
+  $('landing-stats').textContent = parts.length ? `So far: ${parts.join(' · ')}` : '';
+}
+
+// ------------------------------------------------------------ tour
+
+const touch = matchMedia('(pointer: coarse)').matches;
+
+function tourSteps() {
+  return [
+    {
+      icon: '🎬',
+      title: 'Trailers play on their own',
+      text: 'Each trailer starts as soon as you decide on the previous one, or when it ends.',
+    },
+    {
+      icon: '＋ ✕ ◷',
+      title: 'Add, Skip or Later',
+      text: `<b>Add</b> requests the title in Seerr. <b>Skip</b> hides it for good. <b>Later</b> brings it back in ${laterDays} days.`,
+      hint: touch ? 'Swipe the details right to add, left to skip, or use the buttons.' : 'Keyboard: ↑ add · → skip · ↓ later · space pause.',
+    },
+    {
+      icon: '↶',
+      title: 'Changed your mind?',
+      text: 'Hit <b>Undo</b> in the message that pops up after each choice. An add can be undone for 10 minutes.',
+      hint: touch ? 'Switch sections with the tabs at the top.' : '← undoes · 1–5 switch sections · M mutes.',
+    },
+  ];
+}
+
+let tourIdx = 0;
+
+function renderTour() {
+  const steps = tourSteps();
+  const st = steps[tourIdx];
+  const el = $('tour-step');
+  el.innerHTML = '';
+  const icon = document.createElement('div');
+  icon.className = 'tour-icon';
+  icon.textContent = st.icon;
+  const h = document.createElement('h2');
+  h.textContent = st.title;
+  const p = document.createElement('p');
+  p.innerHTML = st.text; // static strings above, no user data
+  el.append(icon, h, p);
+  if (st.hint) {
+    const k = document.createElement('p');
+    k.className = 'tour-hint';
+    k.textContent = st.hint;
+    el.append(k);
+  }
+  $('tour-dots').replaceChildren(...steps.map((_, i) => {
+    const d = document.createElement('i');
+    if (i === tourIdx) d.className = 'on';
+    return d;
+  }));
+  $('tour-next').textContent = tourIdx === steps.length - 1 ? '▶ Start watching' : 'Next';
+}
+
+function finishTour() {
+  localStorage.setItem('reelseerr.toured', '1');
+  begin();
+}
+
+$('tour-next').onclick = () => {
+  if (tourIdx < tourSteps().length - 1) {
+    tourIdx += 1;
+    renderTour();
+  } else {
+    finishTour();
+  }
+};
+$('tour-skip').onclick = finishTour;
+
+// ------------------------------------------------------------ start
+
+// Must run from a click: browsers only allow sound after a user gesture.
+async function begin() {
   started = true;
-  $('start').classList.add('hidden');
+  document.body.classList.remove('pre');
+  $('landing').classList.add('hidden');
+  $('tour').classList.add('hidden');
   setMuted(muted);
+  renderTabs();
   await (queue.length ? null : fillQueue());
   next();
+}
+
+$('btn-start').onclick = () => {
+  if (localStorage.getItem('reelseerr.toured')) return begin();
+  tourIdx = 0;
+  renderTour();
+  $('landing').classList.add('hidden');
+  $('tour').classList.remove('hidden');
+  $('tour-next').focus();
 };
 
 // ------------------------------------------------------------ boot
@@ -361,12 +528,26 @@ $('btn-start').onclick = async () => {
 (async () => {
   try {
     const cfg = await api('api/config');
+    if (!cfg.configured) {
+      location.replace('settings.html?setup=1');
+      return;
+    }
     language = cfg.language;
+    laterDays = cfg.laterDays || laterDays;
     if (cfg.sections?.length) sections = cfg.sections;
+    section = cfg.defaultSection;
+    renderStats(cfg.stats);
   } catch { /* keep defaults */ }
   if (!sections.some((s) => s.id === section)) section = sections[0].id;
   renderTabs();
+  renderCards();
   setMuted(muted);
   loadYouTube();
-  fillQueue();
+  api('api/profiles').then((p) => {
+    profileInfo = p;
+    if (current) renderProfiles(current.item.mediaType);
+  }).catch(() => {});
+  // Warm up the first trailers and use the first one as the landing backdrop.
+  await fillQueue();
+  if (!started && queue[0]?.backdrop) $('backdrop').style.backgroundImage = `url("${queue[0].backdrop}")`;
 })();

@@ -9,9 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="pre">
   <div id="backdrop" aria-hidden="true"></div>
 
+  <!-- Player view -->
   <main id="stage">
     <nav id="tabs" role="tablist" aria-label="Sections"></nav>
     <section id="screen">
@@ -29,26 +30,53 @@
         <a id="seerr-link" target="_blank" rel="noopener">Open in Seerr ↗</a>
       </div>
 
+      <label id="profile-row" class="hidden" title="Quality profile used when you press Add (P)">
+        <span>Profile</span>
+        <select id="profile"></select>
+      </label>
       <div id="actions">
         <button id="btn-skip" class="act skip" title="Skip (→ / J)"><span class="ico">✕</span><span>Skip</span></button>
         <button id="btn-later" class="act later" title="Not now (↓ / L)"><span class="ico">◷</span><span>Later</span></button>
         <button id="btn-add" class="act add" title="Request (↑ / A)"><span class="ico">＋</span><span>Add</span></button>
       </div>
-      <p id="keys">← undo · → skip · ↑ add · ↓ later · space pause · M mute · 1–5 sections <button id="mute" title="Mute (M)" aria-label="Toggle sound">🔊</button></p>
-      <p id="swipe-hint">Swipe here: ← skip · → add <button id="mute-m" aria-label="Toggle sound">🔊</button></p>
+      <p id="keys">← undo · → skip · ↑ add · ↓ later · space pause · M mute · P profile · 1–5 sections</p>
+      <p id="swipe-hint">Swipe the details: ← skip · → add</p>
+      <div id="panel-foot">
+        <button id="mute" class="pill" title="Mute (M)" aria-label="Toggle sound">🔊</button>
+        <a href="settings.html" class="pill" title="Settings">⚙ Settings</a>
+      </div>
       <p id="attribution">Metadata from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> via Seerr. Not endorsed by TMDB.</p>
     </aside>
   </main>
 
-  <div id="start">
-    <div>
-      <h2>Reelseerr</h2>
-      <p>Trailers, one after another.<br>Add what you want, skip the rest.</p>
-      <button id="btn-start">▶ Start</button>
+  <!-- Landing -->
+  <div id="landing" class="overlay">
+    <header class="topbar">
+      <span class="brand"><img src="icon.svg" alt="">Reelseerr</span>
+      <a href="settings.html" class="pill" title="Settings">⚙ Settings</a>
+    </header>
+    <div class="landing-body">
+      <h2>Find your next watch,<br>one trailer at a time.</h2>
+      <p class="lead">Trailers play back to back. Add what you like to Seerr, skip the rest.</p>
+      <div id="section-cards" class="cards" role="radiogroup" aria-label="Start with"></div>
+      <button id="btn-start" class="primary big">▶ Start watching</button>
+      <p id="landing-stats" class="dim"></p>
     </div>
   </div>
 
-  <div id="empty" class="hidden">
+  <!-- First-time tour -->
+  <div id="tour" class="overlay hidden">
+    <div class="tour-card">
+      <div id="tour-step"></div>
+      <div id="tour-dots" aria-hidden="true"></div>
+      <div class="tour-nav">
+        <button id="tour-skip" class="ghost">Skip intro</button>
+        <button id="tour-next" class="primary">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="empty" class="overlay hidden">
     <div>
       <h2>Nothing left for now</h2>
       <p id="empty-msg"></p>

@@ -9,6 +9,8 @@ A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Tr
 - **Only things you don't have:** titles already available, requested or being processed are left out.
 - **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
 - **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. Served over HTTPS, it can be installed as a home-screen app.
+- **Pick the quality profile per title:** Add uses your Radarr/Sonarr default, or any other profile you choose for that one trailer.
+- **Set up in the browser:** a first-run wizard connects it to Seerr. Everything else lives on a Settings page, and a short intro explains the controls the first time.
 - **Undo:** for 10 minutes after a misclick on Add, Undo removes the request from Seerr *and* the title from Radarr/Sonarr.
 - **Tiny:** one Node.js process, no dependencies, no database: decisions live in a JSON file.
 
@@ -22,15 +24,11 @@ services:
     restart: unless-stopped
     ports:
       - "8484:8484"
-    environment:
-      SEERR_URL: http://seerr:5055
-      SEERR_API_KEY: your-seerr-api-key
-      LANGUAGE: en
     volumes:
       - ./config:/config
 ```
 
-Then open `http://<host>:8484` and press **Start**. The first tap is needed because browsers only let videos play with sound after you've interacted with the page.
+Open `http://<host>:8484`: a setup page asks for your Seerr URL and API key (Seerr → Settings → General). After that, pick a section and press **Start watching**. That click matters, because browsers only let videos play with sound after you've interacted with the page.
 
 ### Unraid
 
@@ -45,20 +43,23 @@ Then Docker tab → **Add Container** → pick **reelseerr** under *Template*.
 
 ## Configuration
 
+Everything can be set from the **Settings** page; it's saved in `/config/settings.json`. Environment variables are optional. When one is set, it wins and the matching setting is locked in the UI, which is handy for declarative setups:
+
 | Variable | Default | |
 |---|---|---|
-| `SEERR_URL` | *required* | How the container reaches Seerr, e.g. `http://192.168.1.10:5055`. |
-| `SEERR_API_KEY` | *required* | Seerr → Settings → General → API Key. |
+| `SEERR_URL` | | How the container reaches Seerr, e.g. `http://192.168.1.10:5055`. |
+| `SEERR_API_KEY` | | Seerr → Settings → General → API Key. |
 | `LANGUAGE` | `en` | Metadata and trailer language (`fr`, `de`, `es`, …). |
 | `SEERR_PUBLIC_URL` | `SEERR_URL` | Seerr address as seen from your browser, for the "Open in Seerr" links. |
 | `SEERR_USER_ID` | API key owner | Attribute requests to this Seerr user and base recommendations on their requests. |
+| `DEFAULT_SECTION` | `trending` | Section the landing page starts on: `trending`, `foryou`, `recommended`, `upcoming`, `popular`. |
 | `MEDIA_TYPES` | `movie,tv` | `movie`, `tv` or both. |
 | `LATER_DAYS` | `14` | How long **Later** keeps a title out of the feed. |
 | `MIN_QUALITY` | `720` | Lowest trailer resolution (as reported by TMDB) worth showing; `0` keeps everything. |
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
 
-TV shows are requested with all seasons. Requests follow Seerr's usual rules: with an admin API key they're auto-approved and sent to Radarr/Sonarr right away.
+TV shows are requested with all seasons. The profile picker lists the profiles of your default (non-4K) Radarr and Sonarr servers. Choosing a non-default one needs an API key with Seerr's *Advanced requests* permission, which admin keys have. Requests follow Seerr's usual rules: with an admin API key they're auto-approved and sent to Radarr/Sonarr right away.
 
 ## Controls
 
@@ -70,13 +71,14 @@ TV shows are requested with all seasons. Requests follow Seerr's usual rules: wi
 | `←` / `Z` | **Undo** in the toast | Undo the last choice |
 | `Space` / `K` | tap the video | Pause / play |
 | `M` | 🔊 | Mute |
+| `P` | Profile menu | Quality profile for this title |
 | `1`–`5` | tabs at the top | Switch section |
 
 A trailer that plays to the end without a choice moves on to the next one and may come back another day. If a trailer can't be embedded, the next available video for that title is tried, then the title is dropped for 30 days.
 
 ## Security
 
-Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser.
+Reelseerr has **no login of its own**: anyone who can open the page can request titles with your API key's permissions and change its settings. Keep it on your LAN, or put it behind an authenticating reverse proxy (Authelia, Authentik, basic auth, Tailscale…). The API key stays on the server and is never sent to the browser. Changing the Seerr URL requires typing the key again, so the saved key can't be redirected to another server.
 
 ## How it works
 
