@@ -246,12 +246,38 @@ async function rights(admin, alice) {
   await fetch(`${seerr}/_fail?what=user&on=0`);
   assert.equal(r.status, 503, JSON.stringify(r.data));
   assert.equal((await callsSince(n)).length, 0);
+  // Seerr answered but sessions.json can't be written: the pick still goes through
+  const sessionsPath = path.join(cfg, 'sessions.json');
+  const sessionsText = fs.readFileSync(sessionsPath);
+  fs.rmSync(sessionsPath);
+  fs.mkdirSync(path.join(sessionsPath, 'x'), { recursive: true });
+  r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1006, action: 'add', title: 'x', profileId: 2 });
+  fs.rmSync(sessionsPath, { recursive: true });
+  fs.writeFileSync(sessionsPath, sessionsText);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
   // Her admin takes the permission away: her next profile pick is refused at once, not within the hour
   await fetch(`${seerr}/_perms?uid=4&p=32`);
   n = (await calls()).length;
   r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1004, action: 'add', title: 'x', profileId: 2 });
   assert.equal(r.status, 403, JSON.stringify(r.data));
   assert.equal((await callsSince(n)).length, 0);
+
+  // Removed from Seerr: a profile pick says to sign in again, not to try again
+  await fetch(`${seerr}/_remove?uid=4`);
+  r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1011, action: 'add', title: 'x', profileId: 2 });
+  assert.equal(r.status, 401, JSON.stringify(r.data));
+  assert.equal(r.data.signin, true);
+
+  // settings.json can't be written: the save fails and nothing of it applies
+  const settingsPath = path.join(cfg, 'settings.json');
+  const settingsText = fs.readFileSync(settingsPath);
+  fs.rmSync(settingsPath);
+  fs.mkdirSync(path.join(settingsPath, 'x'), { recursive: true });
+  r = await admin.api('/api/settings', { language: 'fr' });
+  fs.rmSync(settingsPath, { recursive: true });
+  fs.writeFileSync(settingsPath, settingsText);
+  assert.ok(r.status >= 400, JSON.stringify(r.data));
+  assert.equal((await admin.api('/api/settings')).data.values.language, 'en');
 
   // A list deleted while a settings save makes it the start page: the start page goes back to the default
   r = await admin.api('/api/lists', { list: { name: 'Race', mediaTypes: ['movie'] } });
@@ -377,11 +403,27 @@ async function main() {
 
   // One start with a broken connection (an API key but no URL): sign-ins are kept for the next start
   await stop(srv);
+  const withOld = JSON.parse(fs.readFileSync(path.join(cfg, 'sessions.json'), 'utf8'));
+  withOld.stale = { uid: 9, name: 'old', via: 'seerr', created: Date.now() }; // no perms: dropped at load, so the file is written
+  fs.writeFileSync(path.join(cfg, 'sessions.json'), JSON.stringify(withOld));
   srv = await startServer({ SEERR_API_KEY: 'mock-key' });
   assert.equal((await admin.api('/api/config')).data.configured, false);
   await stop(srv);
   srv = await startServer();
   assert.equal((await admin.api('/api/stats')).status, 200, 'the sign-in was lost');
+
+  // settings.json unreadable at one start, setup done again from the page: the others' sign-ins come back
+  await stop(srv);
+  const settingsKept = fs.readFileSync(path.join(cfg, 'settings.json'));
+  fs.writeFileSync(path.join(cfg, 'settings.json'), 'not json');
+  srv = await startServer();
+  const fresh = /setup code: (\S+)/i.exec(srv.log)?.[1];
+  assert.equal((await admin.api('/api/setup/unlock', { code: fresh })).status, 200);
+  assert.equal((await admin.api('/api/setup/signin', { seerrUrl: seerr, method: 'local', email: 'admin@mock', password: 'pw' })).status, 200);
+  assert.equal((await alice.api('/api/stats')).status, 200, "Alice's sign-in was lost");
+  await stop(srv);
+  fs.writeFileSync(path.join(cfg, 'settings.json'), settingsKept);
+  srv = await startServer();
 
   // A new API key in the config file (as with environment variables) and a
   // restart: the key's sign-ins stop working, Seerr accounts' don't

@@ -46,6 +46,7 @@ http.createServer((req, res) => {
       return send(res, 200, {});
     }
     if (p === '/_slow') { slowStatus = Number(new URL(req.url, 'http://x').searchParams.get('ms')); return send(res, 200, {}); }
+    if (p === '/_remove') { delete USERS[new URL(req.url, 'http://x').searchParams.get('uid')]; return send(res, 200, {}); } // GET /_remove?uid=4: deleted in Seerr
     if (p === '/_perms') { // GET /_perms?uid=4&p=32: an admin changes that user's permissions
       const q = new URL(req.url, 'http://x').searchParams;
       USERS[q.get('uid')].permissions = Number(q.get('p'));

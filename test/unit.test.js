@@ -26,9 +26,11 @@ const { writeJsonFile } = require('../lib/config');
   // ...and the error is the write's, even when removing the temporary file fails too
   const fsp = require('node:fs/promises');
   const rm = fsp.rm;
-  fsp.rm = async () => { throw Object.assign(new Error('rm failed'), { code: 'EACCES' }); };
-  await assert.rejects(writeJsonFile(path.join(dir, 'taken'), short), (e) => e.message !== 'rm failed');
+  let rms = 0;
+  fsp.rm = async () => { rms += 1; throw Object.assign(new Error('rm failed'), { code: 'EACCES' }); };
+  await assert.rejects(writeJsonFile(path.join(dir, 'taken'), short), (e) => e.code === 'EISDIR');
   fsp.rm = rm;
+  assert.equal(rms, 1, 'the cleanup never ran');
   console.log('unit test: all passed');
 })().catch((e) => {
   console.error('unit test FAILED:', e.message);
