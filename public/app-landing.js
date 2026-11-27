@@ -2,8 +2,6 @@
 // The landing page and the first-time tour.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-// ------------------------------------------------------------ landing
-
 const SECTION_BLURB = {
   trending: "What everyone's watching this week",
   upcoming: 'Movies and series coming soon',
@@ -125,8 +123,6 @@ function renderStats(st) {
   $('landing-stats').textContent = parts.length ? `So far: ${parts.join(' · ')}` : '';
 }
 
-// ------------------------------------------------------------ tour
-
 const touch = matchMedia('(pointer: coarse)').matches;
 if (!touch) $('unmute').textContent = '🔇 Click for sound';
 
@@ -196,8 +192,6 @@ $('tour-next').onclick = () => {
   }
 };
 $('tour-skip').onclick = finishTour;
-
-// ------------------------------------------------------------ start
 
 // Must run from a click: browsers only allow sound after a user gesture.
 // From the Start button (a click: sound allowed) or from a restored route

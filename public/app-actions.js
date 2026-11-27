@@ -2,8 +2,6 @@
 // Add, skip, later and undo, the quality profile, the toast.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-// ------------------------------------------------------------ quality profile
-
 // Reset to the server's default for every trailer; a change only applies to it.
 function renderProfiles(mediaType) {
   const p = profileInfo[mediaType];
@@ -105,8 +103,6 @@ async function undo() {
     toast(`Couldn't undo: ${e.message}`, { error: true });
   }
 }
-
-// ------------------------------------------------------------ toast
 
 let toastTimer = null;
 let toastMs = 4000;

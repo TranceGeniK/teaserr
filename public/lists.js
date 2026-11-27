@@ -50,8 +50,6 @@ async function options(types, region) {
   return optionsCache.get(k);
 }
 
-// ------------------------------------------------------------ all lists
-
 const typesKey = (l) => l.mediaTypes.join(',');
 const langName = (code, opts) => opts?.languages.find((x) => x.code === code)?.name || code;
 
@@ -105,8 +103,6 @@ async function renderRows() {
   $('new').disabled = lists.length >= max;
   $('new').title = lists.length >= max ? `At most ${max} lists` : '';
 }
-
-// ------------------------------------------------------------ editor
 
 const blank = () => ({
   name: '', mediaTypes: ['movie', 'tv'], sort: 'popular', genres: [], genreMode: 'any', keywords: [], excludeKeywords: [],
@@ -264,8 +260,6 @@ function renderProviders(o, all = false) {
   if (!shown.length) grid.append(el('small', { textContent: 'No service by that name here.' }));
 }
 
-// ------------------------------------------------------------ preview
-
 let pvTimer = null;
 let pvSeq = 0;
 
@@ -309,8 +303,6 @@ async function preview() {
     $('pv-grid').replaceChildren();
   }
 }
-
-// ------------------------------------------------------------ wiring
 
 for (const box of document.querySelectorAll('.range2')) setupRange(box);
 setupVotes();

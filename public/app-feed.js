@@ -2,8 +2,6 @@
 // The player view: rendering a title, moving through the feed, sections.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-// ------------------------------------------------------------ feed flow
-
 // A short RGB-split flicker (CSS .glitch); restarts if already running.
 function glitch(el) {
   if (!el) return;
@@ -180,8 +178,6 @@ function retryFeed() {
   $('empty-retry').textContent = 'Trying…'; // not disabled: it would drop keyboard focus
   next();
 }
-
-// ------------------------------------------------------------ sections
 
 function renderTabs() {
   // Same buttons in the tab bar and in the "nothing left" screen that covers it.

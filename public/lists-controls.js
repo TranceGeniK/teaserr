@@ -2,8 +2,6 @@
 // The lists editor's own controls: range sliders and the keyword/studio/language pickers.
 // Loaded before lists.js, which wires them up; they share its globals (draft, changed, api).
 
-// ------------------------------------------------------------ sliders
-
 const RANGES = {
   runtime: { min: 0, max: 240, text: (a, b) => (a != null && b != null ? `${a}–${b} min` : a != null ? `${a} min or more` : `up to ${b} min`) },
   score: { min: 0, max: 10, text: (a, b) => (a != null && b != null ? (a === b ? `${a}` : `${a}–${b}`) : a != null ? `${a}+` : `up to ${b}`) },
@@ -72,9 +70,6 @@ function setupVotes() {
     paint();
   };
 }
-
-
-// ------------------------------------------------------------ keyword / studio search
 
 function renderChips(picker) {
   const target = picker.dataset.target;

@@ -2,8 +2,6 @@
 // Routing, muted autoplay, and boot. Loaded last.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-// ------------------------------------------------------------ router
-//
 //   #/                                landing page
 //   #/watch/<section>                 trailers of a section
 //   #/watch/<section>/<movie|tv>-<id> same, starting with that title
@@ -45,8 +43,6 @@ $('home').onclick = $('home-link').onclick = $('empty-home').onclick = (e) => {
   goLanding();
 };
 
-// ------------------------------------------------------------ muted autoplay
-
 let autoplayMuted = false;
 
 function liftAutoplayMute() {
@@ -67,8 +63,6 @@ $('btn-start').onclick = () => {
   $('tour').classList.remove('hidden');
   $('tour-next').focus();
 };
-
-// ------------------------------------------------------------ boot
 
 (async () => {
   try {

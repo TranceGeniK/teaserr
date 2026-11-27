@@ -27,8 +27,6 @@ let profileInfo = { movie: null, tv: null }; // from api/profiles
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
 let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
 
-// ------------------------------------------------------------ API
-
 async function api(path, body) {
   const res = await fetch(path, body
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
@@ -75,8 +73,6 @@ function fillQueue() {
     .finally(() => { if (gen === generation) fetching = null; });
   return fetching;
 }
-
-// ------------------------------------------------------------ YouTube player
 
 function loadYouTube() {
   playerReady = new Promise((resolve) => {

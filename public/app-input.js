@@ -2,8 +2,6 @@
 // Buttons, keyboard, swipes, and fitting the description on desktop.
 // Classic scripts, loaded in order by index.html: they share one global scope.
 
-// ------------------------------------------------------------ input
-
 $('btn-skip').onclick = () => decide('skip');
 $('btn-later').onclick = () => decide('later');
 $('btn-add').onclick = () => decide('add');
