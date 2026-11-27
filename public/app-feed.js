@@ -125,6 +125,7 @@ async function show(item) {
   hideEmpty();
   current = { item, vi: 0 };
   render(item);
+  warmNext();
   setRoute(routeFor(item), false);
   await playerReady;
   // Back on the landing page, or another title took over, while the player loaded.

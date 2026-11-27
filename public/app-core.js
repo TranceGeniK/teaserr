@@ -26,6 +26,24 @@ let me = null; // the signed-in person: { id, name, admin }
 let heldKey = null; // title playing when the section changed: kept out of the next fetch
 let feedError = null; // why the last feed request failed (Seerr down, network); null once one works
 
+// The next title's pictures, fetched while this one plays, so Skip/Add/Later
+// show it whole at once. Each image is held until it's loaded.
+const warming = new Set();
+let warmedKey = null;
+function warmNext() {
+  const it = queue[0];
+  if (!it || it.key === warmedKey) return;
+  warmedKey = it.key;
+  const cast = DESKTOP.matches ? (it.cast || []).map((p) => p.photo) : []; // the row is desktop only
+  const urls = [it.poster, it.backdrop, ...(it.providers?.stream || []).map((s) => s.logo), ...cast];
+  for (const url of urls.filter(Boolean)) {
+    const img = new Image();
+    warming.add(img);
+    img.onload = img.onerror = () => warming.delete(img);
+    img.src = url;
+  }
+}
+
 function fillQueue() {
   if (fetching || exhausted) return fetching;
   const gen = generation;
@@ -52,6 +70,7 @@ function fillQueue() {
       renderLandingNote(); // after the push: it hides once trailers are ready
       if (!started) renderHero();
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
+      warmNext();
     })
     .catch((e) => {
       if (gen !== generation) return;
