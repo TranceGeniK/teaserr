@@ -4,7 +4,8 @@
 
 A TikTok-style trailer feed for [Seerr](https://github.com/seerr-team/seerr). Trailers play one after another; **Add** requests the title in Seerr, **Skip** makes sure you never see it again.
 
-- **Auto-picked feed:** trending, popular, upcoming, and "because you requested…" recommendations based on your Seerr request history, interleaved.
+- **Sections:** *For you* mixes everything; *Recommended* ("because you requested…", from your Seerr request history), *Trending*, *Coming soon* and *Popular* each have their own feed.
+- **Watchable trailers only:** uploads below 720p are ignored (`MIN_QUALITY`), and titles with no decent trailer are left out.
 - **Only things you don't have:** titles already available, requested or being processed are left out.
 - **Your language:** titles, descriptions and trailers in the language you set, falling back to English trailers when there's none.
 - **Desktop and phone:** keyboard shortcuts on desktop, swipes and big buttons on a phone. Served over HTTPS, it can be installed as a home-screen app.
@@ -53,6 +54,7 @@ Then Docker tab → **Add Container** → pick **reelseerr** under *Template*.
 | `SEERR_USER_ID` | API key owner | Attribute requests to this Seerr user and base recommendations on their requests. |
 | `MEDIA_TYPES` | `movie,tv` | `movie`, `tv` or both. |
 | `LATER_DAYS` | `14` | How long **Later** keeps a title out of the feed. |
+| `MIN_QUALITY` | `720` | Lowest trailer resolution (as reported by TMDB) worth showing; `0` keeps everything. |
 | `PORT` | `8484` | |
 | `PUID` / `PGID` | `1000` / `1000` | User the app runs as; owner of `/config`. Use `99`/`100` on Unraid. |
 
@@ -68,6 +70,7 @@ TV shows are requested with all seasons. Requests follow Seerr's usual rules: wi
 | `←` / `Z` | **Undo** in the toast | Undo the last choice |
 | `Space` / `K` | tap the video | Pause / play |
 | `M` | 🔊 | Mute |
+| `1`–`5` | tabs at the top | Switch section |
 
 A trailer that plays to the end without a choice moves on to the next one and may come back another day. If a trailer can't be embedded, the next available video for that title is tried, then the title is dropped for 30 days.
 

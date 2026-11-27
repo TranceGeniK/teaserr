@@ -16,6 +16,11 @@ let lastAction = null; // { item, action } for undo
 let stallTimer = null;
 let muted = localStorage.getItem('reelseerr.muted') === '1';
 let language = 'en';
+let sections = [{ id: 'foryou', label: 'For you' }];
+let section = localStorage.getItem('reelseerr.section') || 'foryou';
+let generation = 0; // bumped on section switch, so stale fetches are ignored
+let emptyTimer = null;
+let heldKey = null; // title playing when the section changed: kept out of the next fetch
 
 // ------------------------------------------------------------ API
 
@@ -30,9 +35,21 @@ async function api(path, body) {
 
 function fillQueue() {
   if (fetching || exhausted) return fetching;
-  const exclude = [...queue, current?.item].filter(Boolean).map((i) => i.key).join(',');
-  fetching = api(`api/feed?n=5&exclude=${encodeURIComponent(exclude)}`)
+  const gen = generation;
+  const exclude = [...queue, current?.item].filter(Boolean).map((i) => i.key).concat(heldKey || []).join(',');
+  const held = heldKey;
+  fetching = api(`api/feed?section=${section}&n=5&exclude=${encodeURIComponent(exclude)}`)
     .then(({ items }) => {
+      if (held && held === heldKey) {
+        // Now that the new section has moved past it, let it come back later.
+        heldKey = null;
+        api('api/release', { keys: [held] }).catch(() => {});
+      }
+      if (gen !== generation) {
+        // Section changed while loading: hand these back untouched.
+        api('api/release', { keys: items.map((i) => i.key) }).catch(() => {});
+        return;
+      }
       const have = new Set([...queue, current?.item].filter(Boolean).map((i) => i.key));
       const fresh = items.filter((i) => !have.has(i.key));
       if (!items.length) exhausted = true;
@@ -40,7 +57,7 @@ function fillQueue() {
       for (const it of fresh.slice(0, 2)) if (it.backdrop) new Image().src = it.backdrop; // warm the cache
     })
     .catch((e) => toast(`Couldn't load the feed: ${e.message}`, { error: true }))
-    .finally(() => { fetching = null; });
+    .finally(() => { if (gen === generation) fetching = null; });
   return fetching;
 }
 
@@ -172,16 +189,55 @@ async function next() {
   if (!queue.length) await fillQueue();
   if (!queue.length) {
     player?.stopVideo?.();
+    const label = sections.find((s) => s.id === section)?.label || 'this section';
+    $('empty-msg').textContent = `You've seen everything in ${label} for now. Try another section, or come back later.`;
     $('empty').classList.remove('hidden');
     // Check again in a while: new titles show up as lists refresh.
-    setTimeout(() => {
+    clearTimeout(emptyTimer);
+    emptyTimer = setTimeout(() => {
       exhausted = false;
       $('empty').classList.add('hidden');
       next();
     }, 10 * 60 * 1000);
     return;
   }
+  $('empty').classList.add('hidden');
   show(queue.shift());
+}
+
+// ------------------------------------------------------------ sections
+
+function renderTabs() {
+  // Same buttons in the tab bar and in the "nothing left" screen that covers it.
+  for (const nav of [$('tabs'), $('empty-tabs')]) {
+    nav.replaceChildren(...sections.map((s, i) => {
+      const b = document.createElement('button');
+      b.textContent = s.label;
+      b.role = 'tab';
+      b.title = `${s.label} (${i + 1})`;
+      b.setAttribute('aria-selected', String(s.id === section));
+      b.onclick = () => switchSection(s.id);
+      return b;
+    }));
+  }
+}
+
+function switchSection(id) {
+  if (id === section || !sections.some((s) => s.id === id)) return;
+  // Titles fetched for the old section but never decided on go back to the pool.
+  const keys = queue.map((i) => i.key);
+  if (keys.length) api('api/release', { keys }).catch(() => {});
+  heldKey = current?.item.key || null;
+  section = id;
+  localStorage.setItem('reelseerr.section', id);
+  generation += 1;
+  queue = [];
+  fetching = null;
+  exhausted = false;
+  clearTimeout(emptyTimer);
+  renderTabs();
+  if (started) next();
+  else fillQueue();
 }
 
 function flash(btn) {
@@ -249,6 +305,7 @@ document.addEventListener('keydown', (e) => {
     ' ': togglePause, k: togglePause,
     m: () => setMuted(!muted),
   };
+  if (/^[1-9]$/.test(k) && sections[k - 1]) map[k] = () => switchSection(sections[k - 1].id);
   if (map[k]) {
     e.preventDefault();
     map[k]();
@@ -284,6 +341,12 @@ window.addEventListener('blur', () => {
   }, { passive: true });
 })();
 
+// Closing or reloading the page: give back what was queued but never decided.
+window.addEventListener('pagehide', () => {
+  const keys = [...queue, current?.item].filter(Boolean).map((i) => i.key);
+  if (keys.length) navigator.sendBeacon('api/release', new Blob([JSON.stringify({ keys })], { type: 'application/json' }));
+});
+
 $('btn-start').onclick = async () => {
   // A user gesture is required before the browser lets videos play with sound.
   started = true;
@@ -297,8 +360,12 @@ $('btn-start').onclick = async () => {
 
 (async () => {
   try {
-    ({ language } = await api('api/config'));
+    const cfg = await api('api/config');
+    language = cfg.language;
+    if (cfg.sections?.length) sections = cfg.sections;
   } catch { /* keep defaults */ }
+  if (!sections.some((s) => s.id === section)) section = sections[0].id;
+  renderTabs();
   setMuted(muted);
   loadYouTube();
   fillQueue();

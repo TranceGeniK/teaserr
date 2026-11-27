@@ -13,6 +13,7 @@
   <div id="backdrop" aria-hidden="true"></div>
 
   <main id="stage">
+    <nav id="tabs" role="tablist" aria-label="Sections"></nav>
     <section id="screen">
       <!-- Nothing may sit on top of the YouTube player (YouTube API policy). -->
       <div id="player-wrap"><div id="player"></div></div>
@@ -33,7 +34,7 @@
         <button id="btn-later" class="act later" title="Not now (↓ / L)"><span class="ico">◷</span><span>Later</span></button>
         <button id="btn-add" class="act add" title="Request (↑ / A)"><span class="ico">＋</span><span>Add</span></button>
       </div>
-      <p id="keys">← undo · → skip · ↑ add · ↓ later · space pause · M mute <button id="mute" title="Mute (M)" aria-label="Toggle sound">🔊</button></p>
+      <p id="keys">← undo · → skip · ↑ add · ↓ later · space pause · M mute · 1–5 sections <button id="mute" title="Mute (M)" aria-label="Toggle sound">🔊</button></p>
       <p id="swipe-hint">Swipe here: ← skip · → add <button id="mute-m" aria-label="Toggle sound">🔊</button></p>
       <p id="attribution">Metadata from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> via Seerr. Not endorsed by TMDB.</p>
     </aside>
@@ -50,7 +51,8 @@
   <div id="empty" class="hidden">
     <div>
       <h2>Nothing left for now</h2>
-      <p>You've seen everything the feed could find. Come back later for new trailers.</p>
+      <p id="empty-msg"></p>
+      <div id="empty-tabs"></div>
     </div>
   </div>
 

@@ -20,6 +20,7 @@ const CFG = {
   port: Number(env('PORT', '8484')),
   configDir: env('CONFIG_DIR', '/config'),
   laterDays: Number(env('LATER_DAYS', '14')),
+  minQuality: Number(env('MIN_QUALITY', '720')),
 };
 
 if (!CFG.seerrUrl || !CFG.apiKey) {
@@ -157,94 +158,121 @@ function makeListSource(id, reason, p, fixedType) {
 
 // "Because you requested X": seeded by the user's Seerr requests plus the
 // titles added from the feed, most recent first.
-const recSource = {
-  id: 'recs',
-  buf: [],
-  seeds: null, // [{ mediaType, id, title? }]
-  usedSeeds: new Set(),
-  async loadSeeds() {
-    this.seeds = [];
-    try {
-      const requestedBy = CFG.userId || (await seerr('GET', '/auth/me')).id;
-      const r = await seerr('GET', '/request', {
-        query: { take: 40, sort: 'added', sortDirection: 'desc', filter: 'all', requestedBy },
-      });
-      for (const req of r.results || []) {
-        const m = req.media;
-        if (m && (m.mediaType === 'movie' || m.mediaType === 'tv')) this.seeds.push({ mediaType: m.mediaType, id: m.tmdbId });
-      }
-    } catch (e) {
-      log('could not load request history for recommendations:', e.message);
-    }
-  },
-  addSeed(seed) {
-    this.seeds ||= [];
-    this.seeds.unshift(seed);
-  },
-  // Pull three seeds at a time and interleave them, so one title doesn't
-  // fill the next twenty slots on its own.
-  async refill() {
-    if (!this.seeds) await this.loadSeeds();
-    const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
-    if (!seeds.length) return false;
-    const lists = await Promise.all(seeds.map((s) => this.fromSeed(s)));
-    for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
-    return true;
-  },
-  async fromSeed(seed) {
-    this.usedSeeds.add(`${seed.mediaType}:${seed.id}`);
-    let title = seed.title;
-    if (!title) {
+const recSources = new Set(); // every section's rec source, so new adds seed them all
+
+function makeRecSource() {
+  const src = {
+    id: 'recs',
+    buf: [],
+    seeds: null, // [{ mediaType, id, title? }]
+    usedSeeds: new Set(),
+    async loadSeeds() {
+      this.seeds = [];
       try {
-        const d = await details(seed.mediaType, seed.id);
-        title = d.title || d.name;
-      } catch {
-        /* the seed's own title is only used for the label */
+        const requestedBy = CFG.userId || (await seerr('GET', '/auth/me')).id;
+        const r = await seerr('GET', '/request', {
+          query: { take: 40, sort: 'added', sortDirection: 'desc', filter: 'all', requestedBy },
+        });
+        for (const req of r.results || []) {
+          const m = req.media;
+          if (m && (m.mediaType === 'movie' || m.mediaType === 'tv')) this.seeds.push({ mediaType: m.mediaType, id: m.tmdbId });
+        }
+      } catch (e) {
+        log('could not load request history for recommendations:', e.message);
       }
-    }
-    const reason = title ? `Because you requested ${title}` : 'Recommended for you';
-    try {
-      const r = await seerr('GET', `/${seed.mediaType}/${seed.id}/recommendations`, {
-        query: { page: 1, language: CFG.language },
-      });
-      return (r.results || []).map((it) => ({
-        mediaType: it.mediaType || seed.mediaType, id: it.id, mediaInfo: it.mediaInfo, adult: it.adult, reason,
-      }));
-    } catch (e) {
-      log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
-      return [];
-    }
-  },
+    },
+    addSeed(seed) {
+      this.seeds ||= [];
+      this.seeds.unshift(seed);
+    },
+    reset() {
+      this.buf = [];
+      this.seeds = null;
+      this.usedSeeds.clear();
+    },
+    // Pull three seeds at a time and interleave them, so one title doesn't
+    // fill the next twenty slots on its own.
+    async refill() {
+      if (!this.seeds) await this.loadSeeds();
+      const seeds = this.seeds.filter((s) => !this.usedSeeds.has(`${s.mediaType}:${s.id}`)).slice(0, 3);
+      if (!seeds.length) return false;
+      const lists = await Promise.all(seeds.map((s) => this.fromSeed(s)));
+      for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) this.buf.push(l[i]);
+      return true;
+    },
+    async fromSeed(seed) {
+      this.usedSeeds.add(`${seed.mediaType}:${seed.id}`);
+      let title = seed.title;
+      if (!title) {
+        try {
+          const d = await details(seed.mediaType, seed.id);
+          title = d.title || d.name;
+        } catch {
+          /* the seed's own title is only used for the label */
+        }
+      }
+      const reason = title ? `Because you requested ${title}` : 'Recommended for you';
+      try {
+        const r = await seerr('GET', `/${seed.mediaType}/${seed.id}/recommendations`, {
+          query: { page: 1, language: CFG.language },
+        });
+        return (r.results || []).map((it) => ({
+          mediaType: it.mediaType || seed.mediaType, id: it.id, mediaInfo: it.mediaInfo, adult: it.adult, reason,
+        }));
+      } catch (e) {
+        log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
+        return [];
+      }
+    },
+  };
+  recSources.add(src);
+  return src;
+}
+
+const SOURCE_FACTORIES = {
+  recs: makeRecSource,
+  trending: () => makeListSource('trending', 'Trending', '/discover/trending'),
+  movies: () => makeListSource('movies', 'Popular movie', '/discover/movies', 'movie'),
+  tv: () => makeListSource('tv', 'Popular series', '/discover/tv', 'tv'),
+  upMovies: () => makeListSource('upMovies', 'Coming soon', '/discover/movies/upcoming', 'movie'),
+  upTv: () => makeListSource('upTv', 'Coming soon', '/discover/tv/upcoming', 'tv'),
 };
 
-const sources = {
-  recs: recSource,
-  trending: makeListSource('trending', 'Trending', '/discover/trending'),
-  movies: makeListSource('movies', 'Popular movie', '/discover/movies', 'movie'),
-  tv: makeListSource('tv', 'Popular series', '/discover/tv', 'tv'),
-  upMovies: makeListSource('upMovies', 'Coming soon', '/discover/movies/upcoming', 'movie'),
-  upTv: makeListSource('upTv', 'Coming soon', '/discover/tv/upcoming', 'tv'),
-};
+// Each section is its own feed with its own cursors into the source lists.
+// The pattern sets how sources interleave; "For you" leans on recommendations.
+const SECTION_DEFS = [
+  { id: 'foryou', label: 'For you', pattern: ['recs', 'trending', 'recs', 'movies', 'upMovies', 'recs', 'tv', 'trending', 'recs', 'upTv'] },
+  { id: 'recommended', label: 'Recommended', pattern: ['recs'] },
+  { id: 'trending', label: 'Trending', pattern: ['trending'] },
+  { id: 'upcoming', label: 'Coming soon', pattern: ['upMovies', 'upTv'] },
+  { id: 'popular', label: 'Popular', pattern: ['movies', 'tv'] },
+];
 
-// Interleaving pattern; recommendations get the biggest share.
-const PATTERN = ['recs', 'trending', 'recs', 'movies', 'upMovies', 'recs', 'tv', 'trending', 'recs', 'upTv'];
-let patternPos = 0;
-const exhausted = new Set();
 const RESET_MS = 6 * 3600 * 1000;
-let lastReset = Date.now();
+
+const sections = new Map(
+  SECTION_DEFS.map((def) => [
+    def.id,
+    {
+      ...def,
+      sources: Object.fromEntries([...new Set(def.pattern)].map((id) => [id, SOURCE_FACTORIES[id]()])),
+      pos: 0,
+      exhausted: new Set(),
+      lastReset: Date.now(),
+    },
+  ]),
+);
 
 // Discover lists change over the day: start over from page 1 every few hours,
-// and right away once every source has run dry.
-function maybeResetSources(force = false) {
-  if (!force && Date.now() - lastReset < RESET_MS) return;
-  lastReset = Date.now();
-  exhausted.clear();
-  for (const src of Object.values(sources)) {
-    src.buf = [];
-    if ('page' in src) { src.page = 0; src.totalPages = Infinity; }
+// and right away once every source of the section has run dry.
+function maybeResetSection(sec, force = false) {
+  if (!force && Date.now() - sec.lastReset < RESET_MS) return;
+  sec.lastReset = Date.now();
+  sec.exhausted.clear();
+  for (const src of Object.values(sec.sources)) {
+    if (src.reset) src.reset();
+    else Object.assign(src, { buf: [], page: 0, totalPages: Infinity });
   }
-  recSource.seeds = null;
-  recSource.usedSeeds.clear();
 }
 
 function sourceAllowed(id) {
@@ -253,13 +281,18 @@ function sourceAllowed(id) {
   return true;
 }
 
-async function nextCandidate() {
-  maybeResetSources();
-  if (PATTERN.every((id) => exhausted.has(id) || !sourceAllowed(id))) maybeResetSources(true);
-  for (let tries = 0; tries < PATTERN.length * 2; tries++) {
-    const id = PATTERN[patternPos++ % PATTERN.length];
-    if (exhausted.has(id) || !sourceAllowed(id)) continue;
-    const src = sources[id];
+async function nextCandidate(sec) {
+  maybeResetSection(sec);
+  if (sec.pattern.every((id) => sec.exhausted.has(id) || !sourceAllowed(id))) {
+    // Ran dry: start over (decided and recently served titles stay filtered),
+    // but at most every 10 minutes so an empty section doesn't hammer Seerr.
+    if (Date.now() - sec.lastReset < 10 * 60 * 1000) return null;
+    maybeResetSection(sec, true);
+  }
+  for (let tries = 0; tries < sec.pattern.length * 2; tries++) {
+    const id = sec.pattern[sec.pos++ % sec.pattern.length];
+    if (sec.exhausted.has(id) || !sourceAllowed(id)) continue;
+    const src = sec.sources[id];
     let failed = false;
     while (!src.buf.length) {
       let more = false;
@@ -275,7 +308,7 @@ async function nextCandidate() {
       if (!more) break;
     }
     if (!src.buf.length) {
-      if (!failed) exhausted.add(id);
+      if (!failed) sec.exhausted.add(id);
       continue;
     }
     return src.buf.shift();
@@ -287,10 +320,15 @@ async function nextCandidate() {
 
 const VIDEO_RANK = { Trailer: 0, Teaser: 1 };
 
+// Trailers below MIN_QUALITY (TMDB's reported height) are ignored; a title
+// with nothing left is dropped. Among the rest: trailers before teasers, HD
+// first, and otherwise Seerr's order (localized videos first).
 function pickVideos(d) {
-  const vids = (d.relatedVideos || []).filter((v) => v.site === 'YouTube' && v.key && v.type in VIDEO_RANK);
-  // Stable sort keeps Seerr's order (localized videos first) within a type.
-  vids.sort((a, b) => VIDEO_RANK[a.type] - VIDEO_RANK[b.type]);
+  const vids = (d.relatedVideos || []).filter(
+    (v) => v.site === 'YouTube' && v.key && v.type in VIDEO_RANK && (v.size || 0) >= CFG.minQuality,
+  );
+  const hd = (v) => ((v.size || 0) >= 720 ? 0 : 1);
+  vids.sort((a, b) => VIDEO_RANK[a.type] - VIDEO_RANK[b.type] || hd(a) - hd(b));
   return [...new Set(vids.map((v) => v.key))];
 }
 
@@ -329,13 +367,13 @@ function eligible(c) {
   return true;
 }
 
-async function buildFeed(n, exclude) {
+async function buildFeed(sec, n, exclude) {
   const out = [];
   for (let rounds = 0; out.length < n && rounds < 12; rounds++) {
     const batch = [];
     const seen = new Set();
     while (batch.length < Math.max(n - out.length, 3) + 2) {
-      const c = await nextCandidate();
+      const c = await nextCandidate(sec);
       if (!c) break;
       const key = `${c.mediaType}:${c.id}`;
       if (seen.has(key) || exclude.has(key) || !eligible(c)) continue;
@@ -364,8 +402,8 @@ async function buildFeed(n, exclude) {
 
 // Serialize feed builds so concurrent calls never hand out the same title.
 let feedChain = Promise.resolve();
-function feed(n, exclude) {
-  const p = feedChain.then(() => buildFeed(n, exclude));
+function feed(sec, n, exclude) {
+  const p = feedChain.then(() => buildFeed(sec, n, exclude));
   feedChain = p.catch(() => {});
   return p;
 }
@@ -383,7 +421,7 @@ async function act({ mediaType, tmdbId, action, title }) {
     if (CFG.userId) body.userId = CFG.userId;
     const req = await seerr('POST', '/request', { body });
     state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id };
-    recSource.addSeed({ mediaType, id: tmdbId, title });
+    for (const src of recSources) src.addSeed({ mediaType, id: tmdbId, title });
     log(`requested ${key} ${title || ''} (request ${req?.id})`);
   } else if (['skip', 'later', 'unplayable'].includes(action)) {
     state.decisions[key] = { action, at: Date.now(), title };
@@ -469,12 +507,24 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname === '/api/config' && req.method === 'GET') {
-      return send(res, 200, { language: CFG.language, seerrUrl: CFG.seerrPublicUrl });
+      return send(res, 200, {
+        language: CFG.language,
+        seerrUrl: CFG.seerrPublicUrl,
+        sections: SECTION_DEFS.filter((d) => d.pattern.some(sourceAllowed)).map(({ id, label }) => ({ id, label })),
+      });
     }
     if (url.pathname === '/api/feed' && req.method === 'GET') {
       const n = Math.min(Math.max(Number(url.searchParams.get('n')) || 4, 1), 10);
       const exclude = new Set((url.searchParams.get('exclude') || '').split(',').filter(Boolean));
-      return send(res, 200, { items: await feed(n, exclude) });
+      const sec = sections.get(url.searchParams.get('section') || 'foryou');
+      if (!sec) return send(res, 404, { error: 'unknown section' });
+      return send(res, 200, { items: await feed(sec, n, exclude) });
+    }
+    if (url.pathname === '/api/release' && req.method === 'POST') {
+      // Titles a page had queued but never showed (e.g. after switching section).
+      const { keys } = await readJson(req);
+      for (const k of Array.isArray(keys) ? keys : []) served.delete(String(k));
+      return send(res, 200, { ok: true });
     }
     if (url.pathname === '/api/action' && req.method === 'POST') return send(res, 200, await act(await readJson(req)));
     if (url.pathname === '/api/undo' && req.method === 'POST') return send(res, 200, await undo(await readJson(req)));
