@@ -364,6 +364,14 @@ function renderTabs() {
       return b;
     }));
   }
+  // Last tab: build a list of your own.
+  $('tabs').append(Object.assign(document.createElement('a'), {
+    href: 'lists.html', className: 'tab-add', textContent: '＋', title: 'Your lists: build a section with Seerr’s filters',
+  }));
+  $('tabs').lastChild.setAttribute('aria-label', 'Your lists');
+  // Shortcut hint: as many number keys as sections (at most 9).
+  const last = document.querySelector('#keys .k-last');
+  if (last) last.textContent = String(Math.min(9, sections.length));
   // Compact layout (phone in landscape): the same sections as a dropdown.
   const sel = $('section-select');
   sel.replaceChildren(...sections.map((s) => {
@@ -415,7 +423,8 @@ function switchSection(id) {
 async function prefetchSections() {
   for (const s of sections) {
     if (started) return;
-    if (s.id === section || parked[s.id]?.length) continue;
+    // Lists load when picked: a narrow one would otherwise hold titles back for nothing.
+    if (s.id === section || s.list || parked[s.id]?.length) continue;
     try {
       const { items } = await api(`api/feed?section=${s.id}&n=5`);
       if (s.id === section) {
@@ -749,6 +758,12 @@ const SECTION_BLURB = {
 const SECTION_ICON = { trending: '🔥', upcoming: '📅', recommended: '✨', popular: '⭐', foryou: '🎲' };
 
 function renderCards() {
+  const own = Object.assign(document.createElement('a'), { className: 'card card-add', href: 'lists.html' });
+  own.append(
+    Object.assign(document.createElement('span'), { className: 'card-ico', textContent: '＋' }),
+    Object.assign(document.createElement('strong'), { textContent: sections.some((s) => s.list) ? 'Your lists' : 'Build a list' }),
+    Object.assign(document.createElement('span'), { className: 'card-text', textContent: 'Genres, years, services… the filters of Seerr’s Discover page' }),
+  );
   $('section-cards').replaceChildren(...sections.map((s) => {
     const b = document.createElement('button');
     b.className = 'card';
@@ -757,16 +772,16 @@ function renderCards() {
     b.setAttribute('aria-checked', String(s.id === section));
     const ico = document.createElement('span');
     ico.className = 'card-ico';
-    ico.textContent = SECTION_ICON[s.id] || '🎬';
+    ico.textContent = SECTION_ICON[s.id] || (s.list ? '🎞️' : '🎬');
     const t = document.createElement('strong');
     t.textContent = s.label;
     const d = document.createElement('span');
     d.className = 'card-text';
-    d.textContent = SECTION_BLURB[s.id] || '';
+    d.textContent = SECTION_BLURB[s.id] || (s.list ? `Your list · ${s.mediaType === 'tv' ? 'Series' : 'Movies'}` : '');
     b.append(ico, t, d);
     b.onclick = () => switchSection(s.id);
     return b;
-  }));
+  }), own);
 }
 
 // Hero: crossfade the backdrops of the next trailers in the chosen section.
@@ -876,7 +891,7 @@ function tourSteps() {
       icon: '↶',
       title: 'Changed your mind?',
       text: 'Hit <b>Undo</b> in the message that pops up after each choice, or the <b>↶ Undo</b> button afterwards. An add can be undone for 10 minutes.',
-      hint: touch ? 'Switch sections with the tabs at the top.' : '← undoes · 1–5 switch sections · M mutes.',
+      hint: touch ? 'Switch sections with the tabs at the top.' : `← undoes · 1–${Math.min(9, sections.length)} switch sections · M mutes.`,
     },
   ];
 }

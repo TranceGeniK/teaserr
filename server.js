@@ -1255,7 +1255,7 @@ async function deleteList(id) {
 
 // What a list would show: Seerr's count and the first page, as posters.
 async function previewList(raw) {
-  const l = normalizeList({ name: 'preview', ...raw });
+  const l = normalizeList({ ...raw, name: 'preview' }); // an unnamed draft still previews
   const r = await seerr('GET', `/discover/${l.mediaType === 'movie' ? 'movies' : 'tv'}`, { query: { ...listQuery(l), page: 1 } });
   const results = (r.results || []).filter((it) => !it.adult);
   return {

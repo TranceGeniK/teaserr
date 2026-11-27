@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" class="page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07060d">
+  <title>Your lists · Reelseerr</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page lists-page">
+  <header class="topbar">
+    <a class="brand" href="./"><img src="icon.svg" alt="">Reelseerr</a>
+    <nav class="row tight">
+      <a class="pill" href="settings.html" title="Settings">⚙<span class="lbl"> Settings</span></a>
+      <a class="pill" href="./">←<span class="lbl"> Back to</span> trailers</a>
+    </nav>
+  </header>
+
+  <main class="settings lists">
+    <!-- All lists -->
+    <div id="lists-home">
+      <h1>Your lists</h1>
+      <p class="dim lead-text">Build your own sections with the same filters as Seerr's Discover page. Each list gets its own tab next to Trending and Popular.</p>
+      <div id="list-rows"></div>
+      <div class="row">
+        <button type="button" id="new" class="primary">＋ New list</button>
+        <span id="home-result" role="status"></span>
+      </div>
+    </div>
+
+    <!-- One list -->
+    <form id="editor" class="hidden" novalidate>
+      <h1 id="ed-title">New list</h1>
+      <div class="ed-grid">
+        <div class="ed-form">
+          <section class="group">
+            <h2>List</h2>
+            <label class="field">
+              <span>Name</span>
+              <input id="name" type="text" maxlength="40" placeholder="Recent horror, Korean dramas…" autocomplete="off">
+            </label>
+            <fieldset class="field">
+              <legend>Show</legend>
+              <div class="seg" role="radiogroup" aria-label="Media type">
+                <label><input type="radio" name="mediaType" value="movie" checked><span>Movies</span></label>
+                <label><input type="radio" name="mediaType" value="tv"><span>Series</span></label>
+              </div>
+              <small>Movie and series filters differ (genres, ratings, services), so a list holds one or the other.</small>
+            </fieldset>
+            <label class="field">
+              <span>Sort by</span>
+              <select id="sortBy"></select>
+            </label>
+          </section>
+
+          <section class="group">
+            <h2>Genres</h2>
+            <div id="genres" class="toggles"></div>
+            <div class="seg small-seg" role="radiogroup" aria-label="Genre match">
+              <label><input type="radio" name="genreMode" value="any" checked><span>Any of them</span></label>
+              <label><input type="radio" name="genreMode" value="all"><span>All of them</span></label>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2 id="dates-title">Release date</h2>
+            <div class="pair">
+              <label class="field"><span>From</span><input id="from" type="date"></label>
+              <label class="field"><span>Until</span><input id="to" type="date"></label>
+            </div>
+            <div class="row wrap quick" id="date-quick" aria-label="Quick dates">
+              <button type="button" class="pill" data-years="1">Last year</button>
+              <button type="button" class="pill" data-years="5">Last 5 years</button>
+              <button type="button" class="pill" data-future="1">Not out yet</button>
+              <button type="button" class="pill" data-clear-dates>Any time</button>
+            </div>
+            <div class="pair">
+              <label class="field"><span>Runtime from <em>(min)</em></span><input id="runtimeMin" type="number" min="0" max="600" step="5" placeholder="0"></label>
+              <label class="field"><span>Runtime up to <em>(min)</em></span><input id="runtimeMax" type="number" min="0" max="600" step="5" placeholder="400"></label>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Ratings</h2>
+            <div class="pair">
+              <label class="field"><span>TMDB score from</span><input id="scoreMin" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
+              <label class="field"><span>TMDB score up to</span><input id="scoreMax" type="number" min="0" max="10" step="0.5" placeholder="10"></label>
+            </div>
+            <label class="field">
+              <span>Votes at least</span>
+              <input id="votesMin" type="number" min="0" step="50" placeholder="0">
+              <small>A few hundred votes keeps out titles rated by a handful of people.</small>
+            </label>
+            <fieldset class="field">
+              <legend>Content rating <em id="cert-region"></em></legend>
+              <div id="certifications" class="toggles"></div>
+            </fieldset>
+          </section>
+
+          <section class="group">
+            <h2 id="kw-title">Keywords &amp; studio</h2>
+            <div class="field">
+              <span>With any of these keywords</span>
+              <div class="picker" data-kind="keyword" data-target="keywords">
+                <div class="chips" id="keywords"></div>
+                <input type="text" placeholder="Search keywords: zombie, heist, time travel…" autocomplete="off" aria-autocomplete="list">
+                <ul class="suggest hidden" role="listbox"></ul>
+              </div>
+            </div>
+            <div class="field">
+              <span>Without these keywords</span>
+              <div class="picker" data-kind="keyword" data-target="excludeKeywords">
+                <div class="chips" id="excludeKeywords"></div>
+                <input type="text" placeholder="Search keywords to leave out…" autocomplete="off" aria-autocomplete="list">
+                <ul class="suggest hidden" role="listbox"></ul>
+              </div>
+            </div>
+            <div class="field" id="studio-field">
+              <span>Studio</span>
+              <div class="picker" data-kind="company" data-target="studio" data-single>
+                <div class="chips" id="studio"></div>
+                <input type="text" placeholder="Search studios: A24, Pixar, Ghibli…" autocomplete="off" aria-autocomplete="list">
+                <ul class="suggest hidden" role="listbox"></ul>
+              </div>
+            </div>
+          </section>
+
+          <section class="group">
+            <h2>Language</h2>
+            <label class="field">
+              <span>Original language</span>
+              <select id="originalLanguage"><option value="">Any</option></select>
+            </label>
+          </section>
+
+          <section class="group">
+            <h2>Streaming services</h2>
+            <div class="pair">
+              <label class="field"><span>Region</span><select id="region"></select></label>
+              <label class="field"><span>Find a service</span><input id="prov-filter" type="text" placeholder="Netflix, Canal+…" autocomplete="off"></label>
+            </div>
+            <div id="providers" class="prov-grid"></div>
+            <small>Titles on any of the picked services in that region (JustWatch data through TMDB).</small>
+          </section>
+
+          <section class="group" id="status-group">
+            <h2>Series status</h2>
+            <div id="status" class="toggles"></div>
+          </section>
+        </div>
+
+        <aside class="ed-preview">
+          <div class="group">
+            <h2>Preview</h2>
+            <p id="pv-count" class="dim" role="status">…</p>
+            <div id="pv-grid" class="pv-grid"></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="savebar">
+        <button type="button" id="delete" class="pill danger hidden">Delete list</button>
+        <span id="save-result" role="status"></span>
+        <button type="button" id="cancel" class="pill">Cancel</button>
+        <button type="submit" id="save" class="primary">Save list</button>
+      </div>
+    </form>
+  </main>
+
+  <script src="lists.js"></script>
+</body>
+</html>
