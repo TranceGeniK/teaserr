@@ -135,7 +135,7 @@ function tryNextVideo() {
 function playVideo() {
   const id = current.item.videos[current.vi];
   player.loadVideoById({ videoId: id });
-  if (muted) player.mute(); else player.unMute();
+  if (muted || autoplayMuted) player.mute(); else player.unMute();
   clearTimeout(stallTimer);
   stallTimer = setTimeout(() => {
     const st = player.getPlayerState?.();
@@ -162,7 +162,8 @@ function setMuted(m) {
 function render(item) {
   $('title').textContent = item.title;
   $('year').textContent = item.year ? `(${item.year})` : '';
-  $('reason').textContent = item.reason || '';
+  $('btn-add').disabled = Boolean(item.status); // already requested or available
+  $('reason').textContent = item.status ? (item.status === 5 ? 'Already available' : 'Already requested') : item.reason || '';
   renderRatings(item);
   const meta = [];
   if (item.rating && !item.ratings?.some((r) => r.id === 'tmdb')) meta.push(`★ ${item.rating}`);
@@ -203,6 +204,7 @@ function renderRatings(item) {
 async function show(item) {
   current = { item, vi: 0 };
   render(item);
+  setRoute(routeFor(item), false);
   await playerReady;
   playVideo();
   if (queue.length < LOW_WATER) fillQueue();
@@ -412,7 +414,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   const map = {
     arrowright: () => decide('skip'), j: () => decide('skip'),
-    arrowup: () => decide('add'), a: () => decide('add'),
+    arrowup: () => !$('btn-add').disabled && decide('add'), a: () => !$('btn-add').disabled && decide('add'),
     arrowdown: () => decide('later'), l: () => decide('later'),
     arrowleft: undo, z: undo, backspace: undo,
     ' ': togglePause, k: togglePause,
@@ -433,6 +435,7 @@ document.addEventListener('keydown', (e) => {
 // Clicking the YouTube player moves keyboard focus into its iframe, which
 // would swallow the shortcuts: hand focus back to the page.
 window.addEventListener('blur', () => {
+  liftAutoplayMute();
   setTimeout(() => {
     if (document.activeElement?.tagName === 'IFRAME') document.activeElement.blur();
     window.focus();
@@ -642,17 +645,106 @@ $('tour-skip').onclick = finishTour;
 // ------------------------------------------------------------ start
 
 // Must run from a click: browsers only allow sound after a user gesture.
-async function begin() {
+// From the Start button (a click: sound allowed) or from a restored route
+// after a reload (no click yet: browsers only allow muted autoplay).
+async function begin({ route = null } = {}) {
   started = true;
   clearInterval(heroTimer);
   document.body.classList.remove('pre');
   $('landing').classList.add('hidden');
   $('tour').classList.add('hidden');
+  $('empty').classList.add('hidden');
   setMuted(muted);
+  const activated = navigator.userActivation ? navigator.userActivation.hasBeenActive : !route;
+  if (!activated) {
+    autoplayMuted = true;
+    $('unmute').classList.remove('hidden');
+  }
+  if (!route) setRoute(routeFor(null), true);
   renderTabs();
+  if (route?.key) {
+    try {
+      const it = await api(`api/item?key=${encodeURIComponent(route.key)}`);
+      queue = [it, ...queue.filter((q) => q.key !== it.key)];
+    } catch { /* gone or no trailer anymore: just continue the section */ }
+  }
   await (queue.length ? null : fillQueue());
   next();
 }
+
+function goLanding() {
+  started = false;
+  clearTimeout(stallTimer);
+  player?.stopVideo?.();
+  if (current) {
+    queue.unshift(current.item); // still undecided: keep it first in line
+    current = null;
+  }
+  document.body.classList.add('pre');
+  $('empty').classList.add('hidden');
+  $('landing').classList.remove('hidden');
+  heroSig = '';
+  renderCards();
+  renderHero();
+  api('api/config').then((c) => renderStats(c.stats)).catch(() => {});
+}
+
+// ------------------------------------------------------------ router
+//
+//   #/                                landing page
+//   #/watch/<section>                 trailers of a section
+//   #/watch/<section>/<movie|tv>-<id> same, starting with that title
+//
+// Hash routes keep working behind a reverse proxy on a sub-path.
+
+function parseRoute() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] !== 'watch') return { view: 'landing' };
+  const m = /^(movie|tv)-(\d+)$/.exec(parts[2] || '');
+  return { view: 'watch', section: parts[1] || null, key: m ? `${m[1]}:${m[2]}` : null };
+}
+
+function routeFor(item) {
+  return `#/watch/${section}${item ? `/${item.mediaType}-${item.tmdbId}` : ''}`;
+}
+
+function setRoute(hash, push) {
+  if (location.hash === hash) return;
+  history[push ? 'pushState' : 'replaceState'](null, '', hash);
+}
+
+window.addEventListener('popstate', () => {
+  const r = parseRoute();
+  if (r.view === 'landing') {
+    if (started) goLanding();
+    return;
+  }
+  if (r.section && sections.some((s) => s.id === r.section) && r.section !== section) {
+    if (started) return switchSection(r.section);
+    switchSection(r.section);
+  }
+  if (!started) begin({ route: r });
+});
+
+$('home').onclick = (e) => {
+  e.preventDefault();
+  setRoute('#/', true);
+  goLanding();
+};
+
+// ------------------------------------------------------------ muted autoplay
+
+let autoplayMuted = false;
+
+function liftAutoplayMute() {
+  if (!autoplayMuted) return;
+  autoplayMuted = false;
+  $('unmute').classList.add('hidden');
+  if (!muted) player?.unMute?.();
+}
+document.addEventListener('pointerdown', liftAutoplayMute, true);
+document.addEventListener('keydown', liftAutoplayMute, true);
+$('unmute').onclick = liftAutoplayMute;
 
 $('btn-start').onclick = () => {
   if (localStorage.getItem('reelseerr.toured')) return begin();
@@ -683,6 +775,14 @@ $('btn-start').onclick = () => {
   renderCards();
   setMuted(muted);
   loadYouTube();
+  // Reloaded on a player route: go straight back to it.
+  const route = parseRoute();
+  if (route.view === 'watch') {
+    if (sections.some((s) => s.id === route.section)) section = route.section;
+    renderTabs();
+    renderCards();
+    begin({ route });
+  }
   api('api/profiles').then((p) => {
     profileInfo = p;
     if (current) renderProfiles(current.item.mediaType);

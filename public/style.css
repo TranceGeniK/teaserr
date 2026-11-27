@@ -175,6 +175,16 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 #overview { margin: 0 0 12px; color: var(--text); }
 #seerr-link { font-size: 13px; }
 
+#unmute {
+  border: 1px solid var(--neon-pink); background: rgba(255, 43, 214, 0.12); color: var(--neon-pink-hi);
+  font: inherit; font-weight: 700; font-size: 14px; padding: 8px 12px; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em;
+  animation: neon-pulse 1.6s ease-in-out infinite;
+}
+@keyframes neon-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px var(--neon-pink), 0 0 8px rgba(255, 43, 214, 0.4); }
+  50% { box-shadow: 0 0 0 1px var(--neon-pink), 0 0 22px rgba(255, 43, 214, 0.8); }
+}
+
 #profile-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
 #profile-row select {
   flex: 1; min-width: 0; font: inherit; color: var(--fg); background: var(--surface);
@@ -455,6 +465,7 @@ body.pre #backdrop { display: none; }
   body.compact .act { flex-direction: row; justify-content: center; gap: 6px; padding: 7px 0; font-size: 11px; }
   body.compact .act .ico { font-size: 15px; }
   body.compact #panel-foot { gap: 4px; }
+  body.compact #unmute { font-size: 10.5px; padding: 5px 4px; }
   body.compact #panel-foot .pill { padding: 3px 6px; font-size: 10.5px; }
 
   body.tiny #section-select { letter-spacing: 0; font-size: 10px; padding: 4px 2px; }

@@ -157,6 +157,14 @@ $('form').onsubmit = async (e) => {
   }
 };
 
+// "Back to trailers": return to where we came from (the player route), not the landing page.
+$('back').onclick = (e) => {
+  if (document.referrer.startsWith(location.origin) && history.length > 1) {
+    e.preventDefault();
+    history.back();
+  }
+};
+
 // ---- this device
 
 $('startMuted').checked = localStorage.getItem('reelseerr.muted') === '1';

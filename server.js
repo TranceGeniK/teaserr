@@ -525,6 +525,23 @@ async function buildFeed(sec, n, exclude) {
 }
 
 // Serialize feed builds so concurrent calls never hand out the same title.
+// One title by key ("movie:123"), for restoring the page after a reload or
+// opening a shared link.
+async function oneItem(key) {
+  const m = /^(movie|tv):(\d+)$/.exec(String(key || ''));
+  if (!m) throw new SeerrError(400, 'bad key');
+  const mediaType = m[1];
+  const id = Number(m[2]);
+  const d = await details(mediaType, id);
+  const videos = pickVideos(d);
+  if (!videos.length) throw new SeerrError(404, 'no trailer for this title');
+  served.set(key, Date.now());
+  const item = toItem({ mediaType, id, reason: '' }, d, videos, await ratings(mediaType, id, d));
+  const status = d.mediaInfo?.status;
+  item.status = WANTED_STATUS.has(status) ? null : status; // already requested/available
+  return item;
+}
+
 // Each section keeps a few ready-to-play titles so switching sections is
 // instant; they're built in the background and topped up after each request.
 // Builds are serialized per section (sections build in parallel; the
@@ -882,6 +899,10 @@ const server = http.createServer(async (req, res) => {
       const sec = sections.get(url.searchParams.get('section') || 'foryou');
       if (!sec) return send(res, 404, { error: 'unknown section' });
       return send(res, 200, { items: await feed(sec, n, exclude) });
+    }
+    if (url.pathname === '/api/item' && req.method === 'GET') {
+      if (!configured()) return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
+      return send(res, 200, await oneItem(url.searchParams.get('key')));
     }
     if (url.pathname === '/api/release' && req.method === 'POST') {
       // Titles a page had queued but never showed (e.g. after switching section).
