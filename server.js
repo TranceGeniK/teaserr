@@ -315,6 +315,14 @@ function makeRecSource() {
       // Creating the list here would make refill() skip the request history.
       if (this.seeds) this.seeds.unshift(seed);
     },
+    // An undone add: no more "Because you requested X". In place: loadSeeds()
+    // may still be filling this very list, and refill() reads a new buf as a reset.
+    removeSeed(mediaType, id) {
+      const k = `${mediaType}:${id}`;
+      const seeds = this.seeds || [];
+      for (let i = seeds.length - 1; i >= 0; i--) if (`${seeds[i].mediaType}:${seeds[i].id}` === k) seeds.splice(i, 1);
+      for (let i = this.buf.length - 1; i >= 0; i--) if (this.buf[i].seed === k) this.buf.splice(i, 1);
+    },
     reset() {
       this.buf = [];
       this.seeds = null;
@@ -369,6 +377,7 @@ function makeRecSource() {
         });
         return (r.results || []).map((it) => ({
           mediaType: it.mediaType || seed.mediaType, id: it.id, mediaInfo: it.mediaInfo, adult: it.adult, reason,
+          seed: `${seed.mediaType}:${seed.id}`,
         }));
       } catch (e) {
         log(`recommendations for ${seed.mediaType}:${seed.id} failed:`, e.message);
@@ -939,6 +948,7 @@ async function undo({ mediaType, tmdbId }) {
       }
     }
     log(`undid request ${d.requestId} for ${key}`);
+    for (const src of recSources) src.removeSeed(mediaType, tmdbId);
   }
   delete state.decisions[key];
   // The page shows it again: keep other sections from handing it out meanwhile

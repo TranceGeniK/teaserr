@@ -404,6 +404,9 @@ function switchSection(id) {
   renderTabs();
   renderCards();
   if (started) {
+    // Picked from the "nothing left"/"can't load" screen: show the loading state,
+    // not that screen's old message (about the section just left) while this one loads.
+    hideEmpty();
     next();
   } else {
     renderHero();
@@ -651,7 +654,8 @@ document.addEventListener('keydown', (e) => {
     ' ': togglePause, k: togglePause,
     m: () => setMuted(!muted),
     p: () => {
-      if ($('profile-row').classList.contains('hidden')) return;
+      // Nothing playing (loading, "nothing left"): the row is the last title's, under the overlay.
+      if (!current || $('profile-row').classList.contains('hidden')) return;
       $('profile').focus();
       try { $('profile').showPicker(); } catch { /* focus is enough */ }
     },
@@ -1046,6 +1050,7 @@ $('btn-start').onclick = () => {
   }).catch(() => {});
   // Warm up the first trailers; they also feed the landing hero.
   await fillQueue();
-  if (!started) await fillQueue(); // a second batch for the "Up next" row
-  prefetchSections();
+  // Seerr failing: the landing note's Try again (or Start) asks again, no extra requests now.
+  if (!started && !feedError) await fillQueue(); // a second batch for the "Up next" row
+  if (!feedError) prefetchSections();
 })();
