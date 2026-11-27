@@ -39,7 +39,7 @@ services:
       - ./config:/config
 ```
 
-Open `http://<host>:8484`. It first asks for the setup code that Teaserr prints in its log at start (`docker logs teaserr`, or the container's log on Unraid): until it's connected, that code is what keeps someone else on your network from setting it up first. The setup page then looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`, `overseerr`). Then connect it in one of these ways:
+Open `http://<host>:8484`. It first asks for the setup code that Teaserr prints in its log at start (`docker logs teaserr`, or the container's log on Unraid): until it's connected, that code is what keeps someone else on your network from setting it up first. The setup page then looks for Seerr on the same machine and on the Docker network (port 5055, container names `seerr`, `jellyseerr`). Then connect it in one of these ways:
 
 - **Sign in with Plex**, **Jellyfin/Emby** or a **Seerr account**, whichever your Seerr offers. Use an admin account: Teaserr reads Seerr's API key, stores it, and keeps that Seerr session as your sign-in. It never keeps your password or Plex token.
 - **Use an API key** (Seerr → Settings → General), e.g. if you aren't the Seerr admin and yours gave you a key.

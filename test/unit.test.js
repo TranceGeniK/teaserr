@@ -23,6 +23,12 @@ const { writeJsonFile } = require('../lib/config');
   fs.mkdirSync(path.join(dir, 'taken'));
   await assert.rejects(writeJsonFile(path.join(dir, 'taken'), short));
   assert.deepEqual(fs.readdirSync(dir).sort(), ['settings.json', 'taken'], 'a failed write left its temporary file');
+  // ...and the error is the write's, even when removing the temporary file fails too
+  const fsp = require('node:fs/promises');
+  const rm = fsp.rm;
+  fsp.rm = async () => { throw Object.assign(new Error('rm failed'), { code: 'EACCES' }); };
+  await assert.rejects(writeJsonFile(path.join(dir, 'taken'), short), (e) => e.message !== 'rm failed');
+  fsp.rm = rm;
   console.log('unit test: all passed');
 })().catch((e) => {
   console.error('unit test FAILED:', e.message);

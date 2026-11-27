@@ -17,7 +17,8 @@ const USERS = {
   4: { id: 4, displayName: 'Carol', email: 'carol@mock', password: 'pw', permissions: 32 | 8192 },
 };
 const requests = []; // { id, mediaId } of the requests made, until deleted
-const fail = { mediaFile: false, service: false, me: false }; // GET /_fail?what=mediaFile|service|me&on=1[&mode=drop]
+const fail = { mediaFile: false, service: false, me: false, user: false }; // GET /_fail?what=mediaFile|service|me|user&on=1[&mode=drop]
+let slowStatus = 0; // GET /_slow?ms=400: /status answers that late (a settings save's connection check)
 const API_KEY = 'mock-key';
 // GET /_expire?uid=2 ends that user's sessions, as Seerr does after 30 days.
 const expired = new Set();
@@ -44,6 +45,7 @@ http.createServer((req, res) => {
       fail[q.get('what')] = q.get('on') === '1' && (q.get('mode') || true);
       return send(res, 200, {});
     }
+    if (p === '/_slow') { slowStatus = Number(new URL(req.url, 'http://x').searchParams.get('ms')); return send(res, 200, {}); }
     if (p === '/_perms') { // GET /_perms?uid=4&p=32: an admin changes that user's permissions
       const q = new URL(req.url, 'http://x').searchParams;
       USERS[q.get('uid')].permissions = Number(q.get('p'));
@@ -57,7 +59,7 @@ http.createServer((req, res) => {
     const who = sessionUser(req);
     const asKey = req.headers['x-api-key'] === API_KEY || req.headers['x-api-key'] === 'secret-key';
     if (req.method !== 'GET') calls.push({ method: req.method, path: p, body: body ? JSON.parse(body) : null, as: who ? who.id : asKey ? 'key' : null });
-    if (p === '/status') return send(res, 200, { version: 'mock' });
+    if (p === '/status') return setTimeout(() => send(res, 200, { version: 'mock' }), slowStatus);
     if (p === '/settings/public') return send(res, 200, { applicationTitle: 'MockSeerr', localLogin: true, mediaServerType: 2, mediaServerLogin: true });
     if (p === '/auth/local' && req.method === 'POST') {
       const b = JSON.parse(body);
@@ -74,6 +76,7 @@ http.createServer((req, res) => {
     if (p === '/auth/me' && fail.me) return fail.me === 'drop' ? req.socket.destroy() : send(res, 500, { message: 'boom' });
     if (p === '/auth/me') return who ? send(res, 200, publicUser(who)) : asKey ? send(res, 200, publicUser(USERS[1])) : denied();
     const um = /^\/user\/(\d+)$/.exec(p);
+    if (um && fail.user) return send(res, 500, { message: 'boom' });
     if (um) return !asKey ? denied() : USERS[um[1]] ? send(res, 200, publicUser(USERS[um[1]])) : send(res, 404, { message: 'User not found.' });
     if (p === '/settings/main') {
       if (who && !(who.permissions & 2)) return send(res, 403, { message: 'Forbidden' });

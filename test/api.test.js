@@ -32,8 +32,8 @@ async function up(url) {
   }
   throw new Error(`${url} never came up`);
 }
-const startServer = async () => {
-  const p = start('server.js', { PORT: String(PORT), CONFIG_DIR: cfg, HOME: os.tmpdir() });
+const startServer = async (env = {}) => {
+  const p = start('server.js', { PORT: String(PORT), CONFIG_DIR: cfg, HOME: os.tmpdir(), ...env });
   await up(`${base}/healthz`);
   return p;
 };
@@ -239,12 +239,33 @@ async function rights(admin, alice) {
   n = (await calls()).length;
   assert.equal((await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1015, action: 'add', title: 'x', profileId: 2 })).status, 200);
   assert.equal((await callsSince(n))[0].body.profileId, 2);
+  // Seerr can't say what she may do right now: no profile pick on the permissions from her sign-in
+  await fetch(`${seerr}/_fail?what=user&on=1`);
+  n = (await calls()).length;
+  r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1004, action: 'add', title: 'x', profileId: 2 });
+  await fetch(`${seerr}/_fail?what=user&on=0`);
+  assert.equal(r.status, 503, JSON.stringify(r.data));
+  assert.equal((await callsSince(n)).length, 0);
   // Her admin takes the permission away: her next profile pick is refused at once, not within the hour
   await fetch(`${seerr}/_perms?uid=4&p=32`);
   n = (await calls()).length;
   r = await carol.api('/api/action', { mediaType: 'movie', tmdbId: 1004, action: 'add', title: 'x', profileId: 2 });
   assert.equal(r.status, 403, JSON.stringify(r.data));
   assert.equal((await callsSince(n)).length, 0);
+
+  // A list deleted while a settings save makes it the start page: the start page goes back to the default
+  r = await admin.api('/api/lists', { list: { name: 'Race', mediaTypes: ['movie'] } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const race = `list-${r.data.list.id}`;
+  await fetch(`${seerr}/_slow?ms=400`);
+  const [saved] = await Promise.all([
+    admin.api('/api/settings', { apiKey: 'mock-key', defaultSection: race }), // a new key: the save checks it with Seerr
+    sleep(100).then(() => admin.api('/api/lists/delete', { id: r.data.list.id })),
+  ]);
+  await fetch(`${seerr}/_slow?ms=0`);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.notEqual((await admin.api('/api/settings')).data.values.defaultSection, race);
+  assert.equal((await admin.api('/api/settings', { apiKey: 'secret-key' })).status, 200);
 
   // A title is a short line of text: anything else is refused, a long one is cut
   const deep = '['.repeat(20000) + ']'.repeat(20000);
@@ -353,6 +374,14 @@ async function main() {
   // Clearing skips is per person too
   assert.equal((await alice.api('/api/history/clear', { actions: ['skip'] })).data.cleared, 1);
   assert.equal((await admin.api('/api/stats')).data.skip, 1);
+
+  // One start with a broken connection (an API key but no URL): sign-ins are kept for the next start
+  await stop(srv);
+  srv = await startServer({ SEERR_API_KEY: 'mock-key' });
+  assert.equal((await admin.api('/api/config')).data.configured, false);
+  await stop(srv);
+  srv = await startServer();
+  assert.equal((await admin.api('/api/stats')).status, 200, 'the sign-in was lost');
 
   // A new API key in the config file (as with environment variables) and a
   // restart: the key's sign-ins stop working, Seerr accounts' don't
