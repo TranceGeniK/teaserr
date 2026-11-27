@@ -1044,3 +1044,50 @@ a.card { text-decoration: none; color: inherit; }
   .toggle, .chip-x, .seg span { min-height: 38px; display: inline-flex; align-items: center; }
   .tab-add { min-height: 40px; }
 }
+
+/* Range sliders: one or two square neon handles on a track; the picked span glows. */
+.range-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.range-head output { font-weight: 600; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.range2, .range1 {
+  --a: 0%; --b: 100%;
+  position: relative; height: 30px; margin: 2px 9px 0;
+}
+.range1 { --a: 0%; }
+.range2::before, .range1::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; transform: translateY(-50%);
+  background: linear-gradient(to right, var(--ink-700) var(--a), var(--ink-500) var(--a), var(--ink-500) var(--b), var(--ink-700) var(--b));
+}
+.range2.set::before, .range1.set::before {
+  background: linear-gradient(to right, var(--ink-700) var(--a), var(--neon-cyan) var(--a), var(--neon-cyan) var(--b), var(--ink-700) var(--b));
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+.range1.set::before { background: linear-gradient(to right, var(--ink-700) var(--b), var(--neon-cyan) var(--b)); }
+.range2 input, .range1 input {
+  position: absolute; inset: 0 -9px; width: calc(100% + 18px); height: 100%; margin: 0;
+  appearance: none; -webkit-appearance: none; background: none; pointer-events: none;
+}
+.range1 input { pointer-events: auto; }
+.range2 input.front { z-index: 2; }
+.range2 input::-webkit-slider-thumb, .range1 input::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; pointer-events: auto; cursor: grab;
+  background: var(--ink-950); border: 2px solid var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 229, 255, 0.55);
+}
+.range2 input::-moz-range-thumb, .range1 input::-moz-range-thumb {
+  width: 14px; height: 14px; pointer-events: auto; cursor: grab; border-radius: 0;
+  background: var(--ink-950); border: 2px solid var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 229, 255, 0.55);
+}
+.range2 input::-moz-range-track, .range1 input::-moz-range-track { background: none; }
+.range2 input:active::-webkit-slider-thumb, .range1 input:active::-webkit-slider-thumb { cursor: grabbing; background: var(--neon-cyan); }
+.range2 input:focus-visible, .range1 input:focus-visible { outline: none; }
+.range2 input:focus-visible::-webkit-slider-thumb, .range1 input:focus-visible::-webkit-slider-thumb { outline: 2px solid #fff; outline-offset: 2px; }
+.range2 input:focus-visible::-moz-range-thumb, .range1 input:focus-visible::-moz-range-thumb { outline: 2px solid #fff; outline-offset: 2px; }
+@media (pointer: coarse) {
+  .range2, .range1 { height: 40px; }
+  .range2 input::-webkit-slider-thumb, .range1 input::-webkit-slider-thumb { width: 26px; height: 26px; }
+  .range2 input::-moz-range-thumb, .range1 input::-moz-range-thumb { width: 22px; height: 22px; }
+}
+
+/* "movies" / "series" on a chip only one media type has; notes about left-out types. */
+.toggle .only { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--later); }
+.pv-note { margin: -4px 0 12px; font-size: 13px; color: var(--later); text-wrap: pretty; }
+.block-note { display: block; margin: -6px 0 10px; }

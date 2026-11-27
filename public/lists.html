@@ -42,11 +42,11 @@
             </label>
             <fieldset class="field">
               <legend>Show</legend>
-              <div class="seg" role="radiogroup" aria-label="Media type">
-                <label><input type="radio" name="mediaType" value="movie" checked><span>Movies</span></label>
-                <label><input type="radio" name="mediaType" value="tv"><span>Series</span></label>
+              <div class="seg" role="group" aria-label="Media types">
+                <label><input type="checkbox" name="mediaTypes" value="movie"><span>Movies</span></label>
+                <label><input type="checkbox" name="mediaTypes" value="tv"><span>Series</span></label>
               </div>
-              <small>Movie and series filters differ (genres, ratings, services), so a list holds one or the other.</small>
+              <small>One or both. With both, movies and series take turns in the feed.</small>
             </fieldset>
             <label class="field">
               <span>Sort by</span>
@@ -75,23 +75,29 @@
               <button type="button" class="pill" data-future="1">Not out yet</button>
               <button type="button" class="pill" data-clear-dates>Any time</button>
             </div>
-            <div class="pair">
-              <label class="field"><span>Runtime from <em>(min)</em></span><input id="runtimeMin" type="number" min="0" max="600" step="5" placeholder="0"></label>
-              <label class="field"><span>Runtime up to <em>(min)</em></span><input id="runtimeMax" type="number" min="0" max="600" step="5" placeholder="400"></label>
+            <div class="field">
+              <span class="range-head">Runtime <output id="runtime-out"></output></span>
+              <div class="range2" id="runtime" data-key="runtime" data-min="0" data-max="240" data-step="5">
+                <input type="range" aria-label="Shortest runtime, in minutes">
+                <input type="range" aria-label="Longest runtime, in minutes">
+              </div>
             </div>
           </section>
 
           <section class="group">
             <h2>Ratings</h2>
-            <div class="pair">
-              <label class="field"><span>TMDB score from</span><input id="scoreMin" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
-              <label class="field"><span>TMDB score up to</span><input id="scoreMax" type="number" min="0" max="10" step="0.5" placeholder="10"></label>
+            <div class="field">
+              <span class="range-head">TMDB score <output id="score-out"></output></span>
+              <div class="range2" id="score" data-key="score" data-min="0" data-max="10" data-step="0.5">
+                <input type="range" aria-label="Lowest TMDB score">
+                <input type="range" aria-label="Highest TMDB score">
+              </div>
             </div>
-            <label class="field">
-              <span>Votes at least</span>
-              <input id="votesMin" type="number" min="0" step="50" placeholder="0">
+            <div class="field">
+              <span class="range-head">Votes <output id="votes-out"></output></span>
+              <div class="range1"><input type="range" id="votes" min="0" max="10" step="1" aria-label="Fewest TMDB votes"></div>
               <small>A few hundred votes keeps out titles rated by a handful of people.</small>
-            </label>
+            </div>
             <fieldset class="field">
               <legend>Content rating <em id="cert-region"></em></legend>
               <div id="certifications" class="toggles"></div>
@@ -117,7 +123,7 @@
               </div>
             </div>
             <div class="field" id="studio-field">
-              <span>Studio</span>
+              <span>Studio <em id="studio-only" class="hidden">(movies only: series are left out while one is picked)</em></span>
               <div class="picker" data-kind="company" data-target="studio" data-single>
                 <div class="chips" id="studio"></div>
                 <input type="text" placeholder="Search studios: A24, Pixar, Ghibli…" autocomplete="off" aria-autocomplete="list">
@@ -128,10 +134,14 @@
 
           <section class="group">
             <h2>Language</h2>
-            <label class="field">
-              <span>Original language</span>
-              <select id="originalLanguage"><option value="">Any</option></select>
-            </label>
+            <div class="field">
+              <span>Original language <em>(any of them)</em></span>
+              <div class="picker" data-kind="language" data-target="originalLanguages">
+                <div class="chips" id="originalLanguages"></div>
+                <input type="text" placeholder="Korean, Japanese, French…" autocomplete="off" aria-autocomplete="list">
+                <ul class="suggest hidden" role="listbox"></ul>
+              </div>
+            </div>
           </section>
 
           <section class="group">
@@ -146,6 +156,7 @@
 
           <section class="group" id="status-group">
             <h2>Series status</h2>
+            <small id="status-only" class="hidden block-note">Movies are not affected.</small>
             <div id="status" class="toggles"></div>
           </section>
         </div>
@@ -154,6 +165,7 @@
           <div class="group">
             <h2>Preview</h2>
             <p id="pv-count" class="dim" role="status">…</p>
+            <p id="pv-note" class="pv-note hidden"></p>
             <div id="pv-grid" class="pv-grid"></div>
           </div>
         </aside>

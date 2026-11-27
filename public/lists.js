@@ -23,17 +23,13 @@ function status(node, text, kind) {
 }
 
 const SORT_LABEL = {
-  'popularity.desc': 'Most popular',
-  'primary_release_date.desc': 'Newest first',
-  'primary_release_date.asc': 'Oldest first',
-  'first_air_date.desc': 'Newest first',
-  'first_air_date.asc': 'Oldest first',
-  'vote_average.desc': 'Best rated',
-  'vote_count.desc': 'Most voted',
-  'revenue.desc': 'Highest box office',
-  'original_title.asc': 'Title A–Z',
-  'original_name.asc': 'Title A–Z',
+  popular: 'Most popular', newest: 'Newest first', oldest: 'Oldest first', score: 'Best rated',
+  votes: 'Most voted', title: 'Title A–Z', revenue: 'Highest box office',
 };
+const TYPE_LABEL = { movie: 'Movies', tv: 'Series' };
+const ONLY_LABEL = { movie: 'movies', tv: 'series' };
+// Vote counts worth stopping at: a linear slider would spend its whole length on the useless top end.
+const VOTE_STEPS = [0, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
 const STATUS_LABEL = ['Returning', 'Planned', 'In production', 'Ended', 'Cancelled', 'Pilot'];
 
 let lists = [];
@@ -42,10 +38,11 @@ let draft = null; // the list being edited
 let saved = ''; // draft as last loaded/saved, to spot unsaved changes
 const optionsCache = new Map();
 
-async function options(type, region) {
-  const k = `${type}:${region || ''}`;
+// types: 'movie', 'tv' or 'movie,tv'.
+async function options(types, region) {
+  const k = `${types}:${region || ''}`;
   if (!optionsCache.has(k)) {
-    const p = api(`api/lists/options?type=${type}${region ? `&region=${region}` : ''}`);
+    const p = api(`api/lists/options?types=${types}${region ? `&region=${region}` : ''}`);
     optionsCache.set(k, p);
     p.catch(() => optionsCache.delete(k));
   }
@@ -54,23 +51,27 @@ async function options(type, region) {
 
 // ------------------------------------------------------------ all lists
 
+const typesKey = (l) => l.mediaTypes.join(',');
+const langName = (code, opts) => opts?.languages.find((x) => x.code === code)?.name || code;
+
 function summary(l, opts) {
-  const bits = [l.mediaType === 'movie' ? 'Movies' : 'Series'];
-  const genre = new Map((opts?.genres || []).map((g) => [g.id, g.name]));
-  if (l.genres.length) bits.push(l.genres.map((id) => genre.get(id) || id).join(l.genreMode === 'all' ? ' + ' : ' / '));
+  const bits = [l.mediaTypes.map((t) => TYPE_LABEL[t]).join(' & ')];
+  const genre = new Map((opts?.genres || []).map((g) => [g.key, g.name]));
+  if (l.genres.length) bits.push(l.genres.map((k) => genre.get(k) || k).join(l.genreMode === 'all' ? ' + ' : ' / '));
   const y = (d) => d.slice(0, 4);
   if (l.from && l.to) bits.push(y(l.from) === y(l.to) ? y(l.from) : `${y(l.from)}–${y(l.to)}`);
   else if (l.from) bits.push(`since ${y(l.from)}`);
   else if (l.to) bits.push(`until ${y(l.to)}`);
-  if (l.scoreMin != null) bits.push(`score ${l.scoreMin}+`);
+  if (l.runtimeMin != null || l.runtimeMax != null) bits.push(rangeText(RANGES.runtime, l.runtimeMin, l.runtimeMax));
+  if (l.scoreMin != null || l.scoreMax != null) bits.push(`score ${rangeText(RANGES.score, l.scoreMin, l.scoreMax)}`);
   if (l.keywords.length) bits.push(l.keywords.map((k) => k.name).join(', '));
   if (l.studio) bits.push(l.studio.name);
-  if (l.originalLanguage) bits.push(`in ${opts?.languages.find((x) => x.code === l.originalLanguage)?.name || l.originalLanguage}`);
+  if (l.originalLanguages.length) bits.push(`in ${l.originalLanguages.map((c) => langName(c, opts)).join(' / ')}`);
   if (l.providers.length) {
     const prov = new Map((opts?.providers || []).map((p) => [p.id, p.name]));
     bits.push(`on ${l.providers.slice(0, 3).map((id) => prov.get(id) || '?').join(', ')}${l.providers.length > 3 ? '…' : ''}`);
   }
-  if (l.sortBy !== 'popularity.desc') bits.push(SORT_LABEL[l.sortBy] || l.sortBy);
+  if (l.sort !== 'popular') bits.push(SORT_LABEL[l.sort] || l.sort);
   return bits.join(' · ');
 }
 
@@ -81,10 +82,10 @@ async function renderRows() {
   } else {
     // Services are per region: each list's names come from the region it was built for.
     const byType = {};
-    const keyOf = (l) => `${l.mediaType}:${l.region || ''}`;
+    const keyOf = (l) => `${typesKey(l)}:${l.region || ''}`;
     await Promise.all([...new Set(lists.map(keyOf))].map(async (k) => {
       const [t, region] = k.split(':');
-      try { byType[k] = await options(t, region); } catch { /* names fall back to ids */ }
+      try { byType[k] = await options(t, region); } catch { /* names fall back to keys */ }
     }));
     box.replaceChildren(...lists.map((l) => {
       const watch = el('a', { className: 'pill', href: `./#/watch/list-${l.id}`, textContent: '▶ Watch' });
@@ -103,12 +104,75 @@ async function renderRows() {
 // ------------------------------------------------------------ editor
 
 const blank = () => ({
-  name: '', mediaType: 'movie', sortBy: 'popularity.desc', genres: [], genreMode: 'any', keywords: [], excludeKeywords: [],
+  name: '', mediaTypes: ['movie', 'tv'], sort: 'popular', genres: [], genreMode: 'any', keywords: [], excludeKeywords: [],
   studio: null, from: '', to: '', runtimeMin: null, runtimeMax: null, scoreMin: null, scoreMax: null, votesMin: null,
-  providers: [], certifications: [], originalLanguage: '', status: [], region: '',
+  providers: [], certifications: [], originalLanguages: [], status: [], region: '',
 });
 
-const NUMS = ['runtimeMin', 'runtimeMax', 'scoreMin', 'scoreMax', 'votesMin'];
+// ------------------------------------------------------------ sliders
+
+const RANGES = {
+  runtime: { min: 0, max: 240, text: (a, b) => (a != null && b != null ? `${a}–${b} min` : a != null ? `${a} min or more` : `up to ${b} min`) },
+  score: { min: 0, max: 10, text: (a, b) => (a != null && b != null ? (a === b ? `${a}` : `${a}–${b}`) : a != null ? `${a}+` : `up to ${b}`) },
+};
+const rangeText = (r, a, b) => (a == null && b == null ? 'Any' : r.text(a, b));
+
+// Two handles on one track. An end handle at its end means "no limit" (null).
+function setupRange(box) {
+  const key = box.dataset.key;
+  const r = RANGES[key];
+  const [lo, hi] = box.querySelectorAll('input');
+  for (const i of [lo, hi]) Object.assign(i, { min: box.dataset.min, max: box.dataset.max, step: box.dataset.step });
+  const out = $(`${key}-out`);
+  const paint = () => {
+    const pct = (v) => ((v - r.min) / (r.max - r.min)) * 100;
+    box.style.setProperty('--a', `${pct(Number(lo.value))}%`);
+    box.style.setProperty('--b', `${pct(Number(hi.value))}%`);
+    out.textContent = rangeText(r, draft[`${key}Min`], draft[`${key}Max`]);
+    box.classList.toggle('set', draft[`${key}Min`] != null || draft[`${key}Max`] != null);
+  };
+  const read = (moved) => {
+    // Handles don't cross: the one being dragged stops at the other.
+    if (Number(lo.value) > Number(hi.value)) moved.value = (moved === lo ? hi : lo).value;
+    const a = Number(lo.value);
+    const b = Number(hi.value);
+    draft[`${key}Min`] = a <= r.min ? null : a;
+    draft[`${key}Max`] = b >= r.max ? null : b;
+    paint();
+    changed();
+  };
+  lo.oninput = () => read(lo);
+  hi.oninput = () => read(hi);
+  // The upper handle sits on top: when both are at the top end, let the lower one be grabbed.
+  lo.onpointerdown = () => lo.classList.add('front');
+  hi.onpointerdown = () => lo.classList.remove('front');
+  box.load = () => {
+    lo.value = Math.min(draft[`${key}Min`] ?? r.min, r.max);
+    hi.value = Math.min(draft[`${key}Max`] ?? r.max, r.max);
+    lo.classList.toggle('front', Number(lo.value) >= r.max);
+    paint();
+  };
+}
+
+function setupVotes() {
+  const input = $('votes');
+  const paint = () => {
+    $('votes-out').textContent = draft.votesMin ? `${draft.votesMin.toLocaleString()} or more` : 'Any';
+    input.parentElement.style.setProperty('--b', `${(Number(input.value) / (VOTE_STEPS.length - 1)) * 100}%`);
+    input.parentElement.classList.toggle('set', Boolean(draft.votesMin));
+  };
+  input.oninput = () => {
+    draft.votesMin = VOTE_STEPS[Number(input.value)] || null;
+    paint();
+    changed();
+  };
+  input.load = () => {
+    let i = 0;
+    while (i + 1 < VOTE_STEPS.length && VOTE_STEPS[i + 1] <= (draft.votesMin || 0)) i += 1;
+    input.value = i;
+    paint();
+  };
+}
 
 async function openEditor(list) {
   draft = structuredClone(list || blank());
@@ -119,10 +183,11 @@ async function openEditor(list) {
   status($('save-result'), '');
   history.replaceState(null, '', list?.id ? `?edit=${list.id}` : '?new=1');
   $('name').value = draft.name;
-  for (const k of NUMS) $(k).value = draft[k] ?? '';
+  for (const box of document.querySelectorAll('.range2')) box.load();
+  $('votes').load();
   $('from').value = draft.from;
   $('to').value = draft.to;
-  document.querySelector(`input[name="mediaType"][value="${draft.mediaType}"]`).checked = true;
+  for (const c of document.querySelectorAll('input[name="mediaTypes"]')) c.checked = draft.mediaTypes.includes(c.value);
   document.querySelector(`input[name="genreMode"][value="${draft.genreMode}"]`).checked = true;
   $('prov-filter').value = '';
   await renderType();
@@ -140,8 +205,10 @@ function closeEditor() {
   renderRows();
 }
 
-function toggle(label, on, onChange, title) {
+function toggle(label, on, onChange, title, only) {
   const b = el('button', { type: 'button', className: 'toggle', textContent: label, title: title || '' });
+  // In a movies-and-series list: a genre or rating only one of them has.
+  if (only) b.append(el('small', { className: 'only', textContent: ONLY_LABEL[only] }));
   b.setAttribute('aria-pressed', String(on));
   b.onclick = () => {
     const now = b.getAttribute('aria-pressed') !== 'true';
@@ -158,41 +225,43 @@ function setIn(arr, v, on) {
   if (!on && i >= 0) arr.splice(i, 1);
 }
 
-// Everything that depends on the media type and region.
+// Everything that depends on the media types and region.
 async function renderType() {
-  const movie = draft.mediaType === 'movie';
-  $('dates-title').textContent = movie ? 'Release date' : 'First aired';
+  const types = draft.mediaTypes;
+  const movie = types.includes('movie');
+  const both = types.length > 1;
+  $('dates-title').textContent = !both && !movie ? 'First aired' : both ? 'Release / first aired' : 'Release date';
   $('studio-field').classList.toggle('hidden', !movie);
+  $('studio-only').classList.toggle('hidden', !both);
   $('kw-title').textContent = movie ? 'Keywords & studio' : 'Keywords';
-  $('status-group').classList.toggle('hidden', movie);
-  const { mediaType, region } = draft;
+  $('status-group').classList.toggle('hidden', !types.includes('tv'));
+  $('status-only').classList.toggle('hidden', !both);
+  const key = types.join(',');
+  const { region } = draft;
   let o;
   try {
-    o = await options(mediaType, region);
+    o = await options(key, region);
   } catch (e) {
-    if (draft?.mediaType === mediaType && draft.region === region) status($('save-result'), `Couldn't load Seerr's filters: ${e.message}`, 'err');
+    if (draft?.mediaTypes.join(',') === key && draft.region === region) status($('save-result'), `Couldn't load Seerr's filters: ${e.message}`, 'err');
     return;
   }
-  // Switched type or region meanwhile: the later call renders its own options.
-  if (!draft || draft.mediaType !== mediaType || draft.region !== region) return;
+  // Switched types or region meanwhile: the later call renders its own options.
+  if (!draft || draft.mediaTypes.join(',') !== key || draft.region !== region) return;
   if (!draft.region) draft.region = o.region;
+  current = o;
 
   $('sortBy').replaceChildren(...o.sorts.map((s) => el('option', { value: s, textContent: SORT_LABEL[s] || s })));
-  $('sortBy').value = o.sorts.includes(draft.sortBy) ? draft.sortBy : 'popularity.desc';
-  draft.sortBy = $('sortBy').value;
+  if (!o.sorts.includes(draft.sort)) draft.sort = 'popular';
+  $('sortBy').value = draft.sort;
 
-  draft.genres = draft.genres.filter((id) => o.genres.some((g) => g.id === id));
-  $('genres').replaceChildren(...o.genres.map((g) => toggle(g.name, draft.genres.includes(g.id), (on) => setIn(draft.genres, g.id, on))));
+  draft.genres = draft.genres.filter((k) => o.genres.some((g) => g.key === k));
+  $('genres').replaceChildren(...o.genres.map((g) => toggle(g.name, draft.genres.includes(g.key), (on) => setIn(draft.genres, g.key, on), '', g.only)));
 
   $('cert-region').textContent = `(${o.region})`;
   draft.certifications = draft.certifications.filter((c) => o.certifications.some((x) => x.id === c));
   $('certifications').replaceChildren(...(o.certifications.length
-    ? o.certifications.map((c) => toggle(c.id, draft.certifications.includes(c.id), (on) => setIn(draft.certifications, c.id, on), c.meaning))
+    ? o.certifications.map((c) => toggle(c.id, draft.certifications.includes(c.id), (on) => setIn(draft.certifications, c.id, on), c.meaning, c.only))
     : [el('small', { textContent: 'No ratings for this region.' })]));
-
-  const langSel = $('originalLanguage');
-  langSel.replaceChildren(el('option', { value: '', textContent: 'Any' }), ...o.languages.map((l) => el('option', { value: l.code, textContent: l.name })));
-  langSel.value = draft.originalLanguage;
 
   $('region').replaceChildren(...o.regions.map((r) => el('option', { value: r.code, textContent: r.name })));
   $('region').value = o.region;
@@ -200,11 +269,15 @@ async function renderType() {
   draft.providers = draft.providers.filter((id) => o.providers.some((p) => p.id === id));
   renderProviders(o);
 
+  if (!types.includes('tv')) draft.status = [];
+  if (!movie) draft.studio = null;
   $('status').replaceChildren(...o.status.map((s) => toggle(STATUS_LABEL[s], draft.status.includes(s), (on) => setIn(draft.status, s, on))));
 
   for (const picker of document.querySelectorAll('.picker')) renderChips(picker);
   changed();
 }
+
+let current = null; // the options the form shows
 
 function renderProviders(o, all = false) {
   const q = $('prov-filter').value.trim().toLowerCase();
@@ -235,11 +308,15 @@ function renderProviders(o, all = false) {
 
 function renderChips(picker) {
   const target = picker.dataset.target;
-  const values = picker.dataset.single !== undefined ? (draft[target] ? [draft[target]] : []) : draft[target];
+  const lang = picker.dataset.kind === 'language';
+  const values = lang
+    ? draft.originalLanguages.map((c) => ({ id: c, name: langName(c, current) }))
+    : picker.dataset.single !== undefined ? (draft[target] ? [draft[target]] : []) : draft[target];
   picker.querySelector('.chips').replaceChildren(...values.map((v) => {
     const b = el('button', { type: 'button', className: 'chip-x', title: `Remove ${v.name}` }, v.name, el('span', { textContent: '✕', ariaHidden: 'true' }));
     b.onclick = () => {
       if (picker.dataset.single !== undefined) draft[target] = null;
+      else if (lang) draft.originalLanguages = draft.originalLanguages.filter((c) => c !== v.id);
       else draft[target] = draft[target].filter((x) => x.id !== v.id);
       renderChips(picker);
       changed();
@@ -261,6 +338,7 @@ function setupPicker(picker) {
   const pick = (r) => {
     const target = picker.dataset.target;
     if (picker.dataset.single !== undefined) draft[target] = { id: r.id, name: r.name };
+    else if (picker.dataset.kind === 'language') setIn(draft.originalLanguages, r.id, true);
     else if (!draft[target].some((x) => x.id === r.id)) draft[target].push({ id: r.id, name: r.name });
     input.value = '';
     close();
@@ -283,6 +361,16 @@ function setupPicker(picker) {
     clearTimeout(timer);
     const q = input.value.trim();
     if (!q) return close();
+    if (picker.dataset.kind === 'language') {
+      // Seerr's language list is already here: match names (start first) and codes locally.
+      const lq = q.toLowerCase();
+      const free = (current?.languages || []).filter((l) => !draft.originalLanguages.includes(l.code));
+      const starts = free.filter((l) => l.name.toLowerCase().startsWith(lq) || l.code === lq);
+      const inside = free.filter((l) => !starts.includes(l) && l.name.toLowerCase().includes(lq));
+      results = starts.concat(inside).slice(0, 12).map((l) => ({ id: l.code, name: l.name }));
+      active = results.length ? 0 : -1;
+      return show();
+    }
     timer = setTimeout(async () => {
       const mine = ++seq;
       try {
@@ -334,6 +422,16 @@ async function preview() {
     if (!r.total) count.textContent = 'Nothing matches: loosen a filter.';
     count.classList.toggle('warn', r.total > 0 && r.total < 20);
     if (r.total > 0 && r.total < 20) count.textContent += '. Fewer once titles without a trailer are left out.';
+    if (r.perType && Object.keys(r.perType).length > 1) {
+      count.textContent += ` (${Object.entries(r.perType).map(([t, n]) => `${n >= 10000 ? '10,000+' : n.toLocaleString()} ${ONLY_LABEL[t]}`).join(', ')})`;
+    }
+    const why = {
+      genres: (t) => `${TYPE_LABEL[t]} are left out: ${draft.genreMode === 'all' ? 'a picked genre doesn’t exist for them' : 'none of the picked genres exist for them'}.`,
+      studio: () => 'Series are left out: the studio filter is movies only.',
+    };
+    const notes = Object.entries(r.excluded || {}).map(([t, reason]) => why[reason]?.(t)).filter(Boolean);
+    $('pv-note').textContent = notes.join(' ');
+    $('pv-note').classList.toggle('hidden', !notes.length);
     $('pv-grid').replaceChildren(...r.items.map((it) => {
       const card = el('div', { className: 'pv', title: `${it.title}${it.year ? ` (${it.year})` : ''}` });
       card.append(it.poster ? el('img', { src: it.poster, alt: it.title, loading: 'lazy' }) : el('span', { textContent: it.title }));
@@ -343,30 +441,28 @@ async function preview() {
     if (mine !== pvSeq) return;
     count.textContent = e.message;
     count.className = 'err';
+    $('pv-note').classList.add('hidden');
+    $('pv-grid').replaceChildren();
   }
 }
 
 // ------------------------------------------------------------ wiring
 
-for (const k of NUMS) {
-  $(k).oninput = () => {
-    const v = $(k).value.trim();
-    draft[k] = v === '' ? null : Number(v);
-    changed();
-  };
-}
+for (const box of document.querySelectorAll('.range2')) setupRange(box);
+setupVotes();
 for (const k of ['from', 'to']) $(k).onchange = () => { draft[k] = $(k).value; changed(); };
 $('name').oninput = () => { draft.name = $('name').value; };
-$('sortBy').onchange = () => { draft.sortBy = $('sortBy').value; changed(); };
-$('originalLanguage').onchange = () => { draft.originalLanguage = $('originalLanguage').value; changed(); };
+$('sortBy').onchange = () => { draft.sort = $('sortBy').value; changed(); };
 for (const r of document.querySelectorAll('input[name="genreMode"]')) r.onchange = () => { draft.genreMode = r.value; changed(); };
-for (const r of document.querySelectorAll('input[name="mediaType"]')) {
-  r.onchange = () => {
-    // Ids differ between movies and series: keep only what still applies.
-    draft.mediaType = r.value;
-    draft.studio = null;
-    draft.status = [];
-    renderType();
+for (const c of document.querySelectorAll('input[name="mediaTypes"]')) {
+  c.onchange = () => {
+    const picked = [...document.querySelectorAll('input[name="mediaTypes"]:checked')].map((x) => x.value);
+    if (!picked.length) {
+      c.checked = true; // at least one
+      return;
+    }
+    draft.mediaTypes = picked;
+    renderType(); // keeps what still applies: genres and ratings the new types have
   };
 }
 $('region').onchange = () => {
@@ -375,7 +471,7 @@ $('region').onchange = () => {
   draft.certifications = [];
   renderType();
 };
-$('prov-filter').oninput = async () => renderProviders(await options(draft.mediaType, draft.region));
+$('prov-filter').oninput = async () => renderProviders(await options(draft.mediaTypes.join(','), draft.region));
 
 const iso = (d) => d.toISOString().slice(0, 10);
 $('date-quick').onclick = (e) => {

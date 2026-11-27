@@ -777,7 +777,7 @@ function renderCards() {
     t.textContent = s.label;
     const d = document.createElement('span');
     d.className = 'card-text';
-    d.textContent = SECTION_BLURB[s.id] || (s.list ? `Your list · ${s.mediaType === 'tv' ? 'Series' : 'Movies'}` : '');
+    d.textContent = SECTION_BLURB[s.id] || (s.list ? `Your list · ${(s.mediaTypes || []).map((t) => (t === 'tv' ? 'Series' : 'Movies')).join(' & ')}` : '');
     b.append(ico, t, d);
     b.onclick = () => switchSection(s.id);
     return b;

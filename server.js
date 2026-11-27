@@ -408,21 +408,44 @@ const SOURCE_FACTORIES = {
 // ---------------------------------------------------------------- custom lists
 //
 // The user's own sections, built with the filters of Seerr's discover page.
-// A list is one media type: movie and series filters differ (date fields,
-// studio, status, ratings and providers have their own ids).
+// A list can hold movies, series or both: each media type gets its own Seerr
+// query (date fields, genres, studio and status differ), interleaved in the feed.
 
 const LISTS_FILE = path.join(CONFIG_DIR, 'lists.json');
 const MAX_LISTS = 12;
+const MEDIA = ['movie', 'tv'];
+
+// One genre chip, with TMDB's movie and series ids. Series merge some movie
+// genres ("Action & Adventure", "Sci-Fi & Fantasy", "War & Politics") and have
+// none for Horror, Thriller or Romance.
+const GENRES = [
+  ['action', 28, 10759], ['adventure', 12, 10759], ['animation', 16, 16], ['comedy', 35, 35], ['crime', 80, 80],
+  ['documentary', 99, 99], ['drama', 18, 18], ['family', 10751, 10751], ['fantasy', 14, 10765], ['history', 36, null],
+  ['horror', 27, null], ['kids', null, 10762], ['music', 10402, null], ['mystery', 9648, 9648], ['news', null, 10763],
+  ['reality', null, 10764], ['romance', 10749, null], ['scifi', 878, 10765], ['soap', null, 10766], ['talk', null, 10767],
+  ['thriller', 53, null], ['tvmovie', 10770, null], ['war', 10752, 10768], ['western', 37, 37],
+].map(([key, movie, tv]) => ({ key, movie, tv }));
+const GENRE = new Map(GENRES.map((g) => [g.key, g]));
+
+// Sort orders both media types have, by their own field names; box office is movies only.
 const LIST_SORTS = {
-  movie: ['popularity.desc', 'primary_release_date.desc', 'primary_release_date.asc', 'vote_average.desc', 'vote_count.desc', 'revenue.desc', 'original_title.asc'],
-  tv: ['popularity.desc', 'first_air_date.desc', 'first_air_date.asc', 'vote_average.desc', 'vote_count.desc', 'original_name.asc'],
+  popular: { movie: 'popularity.desc', tv: 'popularity.desc' },
+  newest: { movie: 'primary_release_date.desc', tv: 'first_air_date.desc' },
+  oldest: { movie: 'primary_release_date.asc', tv: 'first_air_date.asc' },
+  score: { movie: 'vote_average.desc', tv: 'vote_average.desc' },
+  votes: { movie: 'vote_count.desc', tv: 'vote_count.desc' },
+  title: { movie: 'original_title.asc', tv: 'original_name.asc' },
+  revenue: { movie: 'revenue.desc' },
 };
+const sortsFor = (types) => Object.keys(LIST_SORTS).filter((k) => types.every((t) => LIST_SORTS[k][t]));
 const TV_STATUS = [0, 1, 2, 3, 4, 5]; // returning, planned, in production, ended, cancelled, pilot
 
 function normalizeList(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad('Bad list');
-  const mediaType = raw.mediaType === 'movie' || raw.mediaType === 'tv' ? raw.mediaType : null;
-  if (!mediaType) throw bad('Pick movies or series');
+  // Older lists.json: one mediaType, TMDB sort names, genre ids, one original language.
+  const typesIn = Array.isArray(raw.mediaTypes) ? raw.mediaTypes : raw.mediaType ? [raw.mediaType] : [];
+  const mediaTypes = MEDIA.filter((t) => typesIn.includes(t));
+  if (!mediaTypes.length) throw bad('Pick movies, series or both');
   const name = String(raw.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!name) throw bad('Give the list a name');
   const arr = (v) => (Array.isArray(v) ? v : []);
@@ -450,17 +473,24 @@ function normalizeList(raw) {
   const range = (lo, hi, what) => {
     if (lo != null && hi != null && lo > hi) throw bad(`${what}: the minimum is above the maximum`);
   };
+  const legacySort = Object.keys(LIST_SORTS).find((k) => Object.values(LIST_SORTS[k]).includes(raw.sortBy));
+  const sort = LIST_SORTS[raw.sort] ? raw.sort : legacySort || 'popular';
+  const genres = [...new Set(arr(raw.genres).map((g) => {
+    if (typeof g === 'string') return GENRE.has(g) ? g : null;
+    return GENRES.find((x) => x[typesIn[0]] === Number(g))?.key || null; // legacy: an id of the list's one type
+  }).filter(Boolean))].slice(0, 24);
+  const langsIn = arr(raw.originalLanguages).concat(raw.originalLanguage ? [raw.originalLanguage] : []);
   const region = String(raw.region || '').toUpperCase();
   const l = {
     id: typeof raw.id === 'string' && /^[a-z0-9]{4,16}$/.test(raw.id) ? raw.id : crypto.randomBytes(4).toString('hex'),
     name,
-    mediaType,
-    sortBy: LIST_SORTS[mediaType].includes(raw.sortBy) ? raw.sortBy : 'popularity.desc',
-    genres: ids(raw.genres, 20),
+    mediaTypes,
+    sort: sortsFor(mediaTypes).includes(sort) ? sort : 'popular',
+    genres,
     genreMode: raw.genreMode === 'all' ? 'all' : 'any',
     keywords: named(raw.keywords, 20),
     excludeKeywords: named(raw.excludeKeywords, 20),
-    studio: mediaType === 'movie' ? named(raw.studio ? [raw.studio] : [], 1)[0] || null : null,
+    studio: mediaTypes.includes('movie') ? named(raw.studio ? [raw.studio] : [], 1)[0] || null : null,
     from: date(raw.from, 'Released from'),
     to: date(raw.to, 'Released until'),
     runtimeMin: num(raw.runtimeMin, 0, 600, 'Runtime'),
@@ -470,8 +500,8 @@ function normalizeList(raw) {
     votesMin: num(raw.votesMin, 0, 1e6, 'Vote count'),
     providers: ids(raw.providers, 50),
     certifications: [...new Set(arr(raw.certifications).map(String).filter((c) => /^[\w+\-. ]{1,12}$/.test(c)))].slice(0, 20),
-    originalLanguage: /^[a-z]{2}$/.test(raw.originalLanguage) ? raw.originalLanguage : '',
-    status: mediaType === 'tv' ? [...new Set(arr(raw.status).map(Number).filter((n) => TV_STATUS.includes(n)))] : [],
+    originalLanguages: [...new Set(langsIn.filter((c) => typeof c === 'string' && /^[a-z]{2}$/.test(c)))].slice(0, 20),
+    status: mediaTypes.includes('tv') ? [...new Set(arr(raw.status).map(Number).filter((n) => TV_STATUS.includes(n)))] : [],
     // Streaming services and content ratings are per country: the one they were picked for.
     region: /^[A-Z]{2}$/.test(region) ? region : '',
   };
@@ -479,14 +509,27 @@ function normalizeList(raw) {
   range(l.runtimeMin, l.runtimeMax, 'Runtime');
   range(l.scoreMin, l.scoreMax, 'TMDB score');
   if ((l.providers.length || l.certifications.length) && !l.region) throw bad('Streaming services and ratings need a region');
+  if (!listTypes(l).length) throw bad('No title can match: the picked genres or studio rule out every media type');
   return l;
 }
 
-// The Seerr discover query for a list, built only from the checked fields above.
-function listQuery(l) {
-  const movie = l.mediaType === 'movie';
-  const q = { sortBy: l.sortBy };
-  if (l.genres.length) q.genre = l.genres.join(l.genreMode === 'all' ? ',' : '|');
+// Why a media type of the list can't match anything, or null when it can.
+function typeExcluded(l, type) {
+  if (type === 'tv' && l.studio) return 'studio';
+  const picked = l.genres.map((k) => GENRE.get(k));
+  if (!picked.length) return null;
+  if (l.genreMode === 'all' ? picked.some((g) => !g[type]) : !picked.some((g) => g[type])) return 'genres';
+  return null;
+}
+const listTypes = (l) => l.mediaTypes.filter((t) => !typeExcluded(l, t));
+
+// The Seerr discover query for one media type of a list, built only from the
+// checked fields above.
+function listQuery(l, type) {
+  const movie = type === 'movie';
+  const q = { sortBy: LIST_SORTS[l.sort][type] || 'popularity.desc' };
+  const genreIds = [...new Set(l.genres.map((k) => GENRE.get(k)[type]).filter(Boolean))];
+  if (genreIds.length) q.genre = genreIds.join(l.genreMode === 'all' ? ',' : '|');
   if (l.keywords.length) q.keywords = l.keywords.map((k) => k.id).join('|');
   if (l.excludeKeywords.length) q.excludeKeywords = l.excludeKeywords.map((k) => k.id).join(',');
   if (movie && l.studio) q.studio = l.studio.id;
@@ -498,10 +541,11 @@ function listQuery(l) {
   if (l.scoreMax != null) q.voteAverageLte = l.scoreMax;
   if (l.votesMin != null) q.voteCountGte = l.votesMin;
   if (l.providers.length) Object.assign(q, { watchProviders: l.providers.join('|'), watchRegion: l.region });
+  // A rating only one media type has (France: "10" is series only) just matches nothing on the other.
   if (l.certifications.length) {
     Object.assign(q, { certification: l.certifications.join('|'), certificationCountry: l.region, certificationMode: 'exact' });
   }
-  if (l.originalLanguage) q.language = l.originalLanguage; // Seerr: original language here
+  if (l.originalLanguages.length) q.language = l.originalLanguages.join('|'); // Seerr: original language here
   if (!movie && l.status.length) q.status = l.status.join('|');
   return q;
 }
@@ -535,14 +579,14 @@ const BUILTIN_SECTIONS = [
 ];
 
 // The user's own lists (see "custom lists" below) come after the built-in sections.
-const listDef = (l) => ({ id: `list-${l.id}`, label: l.name, pattern: ['list'], list: l });
+const listDef = (l) => ({ id: `list-${l.id}`, label: l.name, pattern: listTypes(l).map((t) => `list-${t}`), list: l });
 const sectionDefs = () => [...BUILTIN_SECTIONS, ...lists.map(listDef)];
 
 const RESET_MS = 6 * 3600 * 1000;
 
 function makeSection(def) {
   const factories = def.list
-    ? { list: () => makeListSource('list', def.list.name, `/discover/${def.list.mediaType === 'movie' ? 'movies' : 'tv'}`, def.list.mediaType, () => listQuery(def.list)) }
+    ? Object.fromEntries(MEDIA.map((t) => [`list-${t}`, () => makeListSource(`list-${t}`, def.list.name, `/discover/${t === 'movie' ? 'movies' : 'tv'}`, t, () => listQuery(def.list, t))]))
     : SOURCE_FACTORIES;
   return {
     ...def,
@@ -1165,6 +1209,7 @@ function resetFeeds() {
   detailsCache.clear();
   ratingsCache.clear();
   optionsCache.clear(); // the lists editor's genres, services and ratings
+  sharedOptions = null;
   served.clear();
   handedOut.clear();
   warmAll();
@@ -1247,7 +1292,7 @@ async function putList(raw) {
   const def = listDef(l);
   dropSection(def.id);
   sections.set(def.id, makeSection(def)); // same key: an edited list keeps its place
-  log(`list ${i < 0 ? 'added' : 'saved'}: ${l.name} (${l.mediaType})`, JSON.stringify(listQuery(l)));
+  log(`list ${i < 0 ? 'added' : 'saved'}: ${l.name}`, listTypes(l).map((t) => `${t} ${JSON.stringify(listQuery(l, t))}`).join(' '));
   return { list: l, lists };
 }
 
@@ -1273,58 +1318,114 @@ async function deleteList(id) {
 // What a list would show: Seerr's count and the first page, as posters.
 async function previewList(raw) {
   const l = normalizeList({ ...raw, name: 'preview' }); // an unnamed draft still previews
-  const r = await seerr('GET', `/discover/${l.mediaType === 'movie' ? 'movies' : 'tv'}`, { query: { ...listQuery(l), page: 1 } });
-  const results = (r.results || []).filter((it) => !it.adult);
+  const types = listTypes(l);
+  const pages = await Promise.all(types.map((t) => seerr('GET', `/discover/${t === 'movie' ? 'movies' : 'tv'}`, { query: { ...listQuery(l, t), page: 1 } })));
+  const per = pages.map((r, i) => (r.results || []).filter((it) => !it.adult).map((it) => ({
+    title: it.title || it.name,
+    year: (it.releaseDate || it.firstAirDate || '').slice(0, 4),
+    poster: it.posterPath ? `https://image.tmdb.org/t/p/w185${it.posterPath}` : null,
+    key: `${types[i]}:${it.id}`,
+  })));
+  const items = [];
+  for (let i = 0; items.length < 12 && per.some((p) => i < p.length); i++) for (const p of per) if (p[i] && items.length < 12) items.push(p[i]);
   return {
-    total: r.totalResults || 0,
-    items: results.slice(0, 12).map((it) => ({
-      title: it.title || it.name,
-      year: (it.releaseDate || it.firstAirDate || '').slice(0, 4),
-      poster: it.posterPath ? `https://image.tmdb.org/t/p/w185${it.posterPath}` : null,
-      key: `${l.mediaType}:${it.id}`,
-    })),
+    total: pages.reduce((n, r) => n + (r.totalResults || 0), 0),
+    perType: Object.fromEntries(types.map((t, i) => [t, pages[i].totalResults || 0])),
+    excluded: Object.fromEntries(l.mediaTypes.filter((t) => typeExcluded(l, t)).map((t) => [t, typeExcluded(l, t)])),
+    items,
   };
 }
 
-// Everything the filter form offers, for one media type and region.
+// Everything the filter form offers, for the list's media types and region.
 const optionsCache = new Map();
-async function listOptions(type, regionIn) {
-  if (type !== 'movie' && type !== 'tv') throw bad('Type must be movie or tv');
-  const region = /^[A-Z]{2}$/.test(regionIn) ? regionIn : (await streamingRegion()) || 'US';
+async function typeOptions(type, region) {
   const ck = `${type}:${region}:${CFG.language}`;
   const hit = optionsCache.get(ck);
   if (hit && Date.now() - hit.t < 3600 * 1000) return hit.data;
   const plural = type === 'movie' ? 'movies' : 'tv';
-  const [genres, providers, certs, languages, regions] = await Promise.all([
+  let partial = false;
+  const soft = (p, empty) => p.catch((e) => { partial = true; log(`list options: ${e.message}`); return empty; });
+  const [genres, providers, certs] = await Promise.all([
     seerr('GET', `/genres/${type}`, { query: { language: CFG.language } }),
-    seerr('GET', `/watchproviders/${plural}`, { query: { watchRegion: region } }),
-    seerr('GET', `/certifications/${type}`).catch(() => null),
-    seerr('GET', '/languages').catch(() => []),
-    seerr('GET', '/watchproviders/regions').catch(() => []),
+    soft(seerr('GET', `/watchproviders/${plural}`, { query: { watchRegion: region } }), []),
+    soft(seerr('GET', `/certifications/${type}`), null),
   ]);
-  const certList = ((certs?.certifications || certs || {})[region] || [])
-    .slice()
-    .sort((a, b) => a.order - b.order)
-    .map((c) => ({ id: c.certification, meaning: c.meaning || '' }));
   const data = {
-    type,
-    region,
-    regions: (regions || []).map((r) => ({ code: r.iso_3166_1, name: r.english_name })).sort((a, b) => a.name.localeCompare(b.name)),
-    sorts: LIST_SORTS[type],
-    genres: (genres || []).map((g) => ({ id: g.id, name: g.name })),
-    providers: (providers || [])
-      .slice()
-      .sort((a, b) => (a.displayPriority ?? 999) - (b.displayPriority ?? 999))
-      .map((pr) => ({ id: pr.id, name: pr.name, logo: pr.logoPath ? `https://image.tmdb.org/t/p/w92${pr.logoPath}` : null })),
-    certifications: certList,
-    languages: (languages || [])
-      .map((x) => ({ code: x.iso_639_1, name: x.english_name || x.name || x.iso_639_1 }))
-      .filter((x) => /^[a-z]{2}$/.test(x.code))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-    status: type === 'tv' ? TV_STATUS : [],
+    genres: new Map((genres || []).map((g) => [g.id, g.name])),
+    providers: providers || [],
+    certifications: ((certs?.certifications || certs || {})[region] || []).slice().sort((a, b) => a.order - b.order),
   };
-  optionsCache.set(ck, { t: Date.now(), data });
+  if (!partial) optionsCache.set(ck, { t: Date.now(), data }); // a hiccup isn't kept for an hour
   return data;
+}
+
+let sharedOptions = null;
+async function listOptions(typesIn, regionIn) {
+  const types = MEDIA.filter((t) => String(typesIn || '').split(',').includes(t));
+  if (!types.length) throw bad('Types must be movie, tv or both');
+  const region = /^[A-Z]{2}$/.test(regionIn) ? regionIn : (await streamingRegion()) || 'US';
+  const [per, shared] = await Promise.all([
+    Promise.all(types.map((t) => typeOptions(t, region))),
+    sharedOptions && Date.now() - sharedOptions.t < 3600 * 1000 ? sharedOptions.data : Promise.all([
+      seerr('GET', '/languages').catch(() => []),
+      seerr('GET', '/watchproviders/regions').catch(() => []),
+    ]).then(([languages, regions]) => {
+      const data = {
+        languages: (languages || [])
+          .map((x) => ({ code: x.iso_639_1, name: x.english_name || x.name || x.iso_639_1 }))
+          .filter((x) => /^[a-z]{2}$/.test(x.code))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        regions: (regions || []).map((r) => ({ code: r.iso_3166_1, name: r.english_name })).sort((a, b) => a.name.localeCompare(b.name)),
+      };
+      if (data.languages.length && data.regions.length) sharedOptions = { t: Date.now(), data };
+      return data;
+    }),
+  ]);
+  const byType = Object.fromEntries(types.map((t, i) => [t, per[i]]));
+  // Genre chips: one per TMDB genre of a single type (series' merged genres
+  // once), every chip when both; named the way Seerr names them.
+  const seenTv = new Set();
+  const genres = [];
+  for (const g of GENRES) {
+    const has = types.filter((t) => g[t] && byType[t].genres.has(g[t]));
+    if (!has.length) continue;
+    if (types.length === 1 && types[0] === 'tv') {
+      if (seenTv.has(g.tv)) continue;
+      seenTv.add(g.tv);
+    }
+    const nameType = types.length === 1 ? types[0] : g.movie ? 'movie' : 'tv';
+    genres.push({ key: g.key, name: byType[nameType].genres.get(g[nameType]), only: types.length > 1 && has.length === 1 ? has[0] : null });
+  }
+  // Services: one tile each, in the region's usual order.
+  const prov = new Map();
+  for (const t of types) {
+    for (const p of byType[t].providers) {
+      const had = prov.get(p.id);
+      if (!had || (p.displayPriority ?? 999) < had.order) {
+        prov.set(p.id, { id: p.id, name: p.name, logo: p.logoPath ? `https://image.tmdb.org/t/p/w92${p.logoPath}` : null, order: p.displayPriority ?? 999 });
+      }
+    }
+  }
+  // Ratings: every code of the region; the ones only one type uses say which.
+  const certs = new Map();
+  for (const t of types) {
+    for (const c of byType[t].certifications) {
+      const had = certs.get(c.certification);
+      if (had) had.types.push(t);
+      else certs.set(c.certification, { id: c.certification, meaning: c.meaning || '', types: [t], order: c.order });
+    }
+  }
+  return {
+    types,
+    region,
+    regions: shared.regions,
+    languages: shared.languages,
+    sorts: sortsFor(types),
+    genres,
+    providers: [...prov.values()].sort((a, b) => a.order - b.order),
+    certifications: [...certs.values()].sort((a, b) => a.order - b.order).map((c) => ({ ...c, only: types.length > 1 && c.types.length === 1 ? c.types[0] : null })),
+    status: types.includes('tv') ? TV_STATUS : [],
+  };
 }
 
 async function listSearch(kind, q) {
@@ -1574,7 +1675,7 @@ const server = http.createServer(async (req, res) => {
         defaultSection: CFG.defaultSection,
         laterDays: CFG.laterDays,
         seerrUrl: publicSeerrUrl(),
-        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaType: list?.mediaType })),
+        sections: [...sections.values()].filter(sectionShown).map(({ id, label, list }) => ({ id, label, list: Boolean(list), mediaTypes: list ? listTypes(list) : undefined })),
         stats: stats(),
         version: VERSION,
       });
@@ -1601,7 +1702,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/lists/') && !configured()) return send(res, 503, { error: 'not connected to Seerr yet', setup: true });
     if (url.pathname === '/api/lists/preview' && req.method === 'POST') return send(res, 200, await previewList((await readJson(req)).list));
     if (url.pathname === '/api/lists/options' && req.method === 'GET') {
-      return send(res, 200, await listOptions(url.searchParams.get('type'), String(url.searchParams.get('region') || '').toUpperCase()));
+      return send(res, 200, await listOptions(url.searchParams.get('types'), String(url.searchParams.get('region') || '').toUpperCase()));
     }
     if (url.pathname === '/api/lists/search' && req.method === 'GET') {
       return send(res, 200, { results: await listSearch(url.searchParams.get('kind'), url.searchParams.get('q')) });
