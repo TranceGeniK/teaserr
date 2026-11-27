@@ -572,6 +572,7 @@ body.pre #backdrop { display: none; }
   .rating { font-size: 11px; padding: 1px 5px; }
   #tagline, #seerr-link, #keys, #attribution { display: none; }
   #overview { font-size: 12px; line-height: 1.35; margin: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  body:not(.compact) #overview.open { display: block; } /* "Read more" expands here too (#info scrolls); compact still hides it */
   #profile-row { font-size: 11px; gap: 6px; }
   #profile-row span { display: none; }
   #profile-row select { padding: 4px 6px; font-size: 12px; min-height: calc(var(--tap) - 4px); }

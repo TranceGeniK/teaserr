@@ -317,7 +317,7 @@ function showEmpty() {
   $('empty-title').textContent = failed ? "Can't load trailers" : 'Nothing left for now';
   $('empty-msg').textContent = failed
     ? "Reelseerr couldn't get trailers from Seerr. It tries again on its own every minute."
-    : `You've seen everything in ${label} for now. Try another section, or come back later.`;
+    : `You've seen everything in ${label} for now. ${sections.length > 1 ? 'Try another section, or come back later.' : 'Come back later.'}`;
   $('empty-detail').textContent = failed ? feedError : '';
   $('empty-detail').classList.toggle('hidden', !failed);
   $('empty-tabs').classList.toggle('hidden', failed);
@@ -328,6 +328,7 @@ function showEmpty() {
   el.classList.remove('hidden');
   if (failed && wasHidden) retry.focus();
   document.title = 'Reelseerr';
+  setRoute(routeFor(null), false); // a reload here must not replay the title just decided on
   // Check again in a while: Seerr comes back, and new titles show up as lists refresh.
   clearTimeout(emptyTimer);
   emptyTimer = setTimeout(retryFeed, failed ? 60 * 1000 : 10 * 60 * 1000);
@@ -524,6 +525,7 @@ async function undo() {
     if (!started) {
       // Undone from the toast on the landing page: first in line, not playing behind it.
       queue.unshift(item);
+      renderLandingNote(); // Start works again: no "can't load" alert
       renderHero();
       return;
     }
@@ -532,7 +534,9 @@ async function undo() {
   } catch (e) {
     // Network or Seerr hiccup: keep it undoable (Undo button, ←) unless a newer
     // choice took over meanwhile. A refusal (too late) stays final.
-    if ((!e.status || e.status >= 500) && seq === decideSeq && !lastAction) setLastAction(last);
+    // Same transient statuses the server retries on (isBadTitle in server.js).
+    const transient = !e.status || e.status >= 500 || [401, 403, 408, 429].includes(e.status);
+    if (transient && seq === decideSeq && !lastAction) setLastAction(last);
     toast(`Couldn't undo: ${e.message}`, { error: true });
   }
 }
@@ -553,24 +557,30 @@ function toast(msg, { undo: canUndo = false, error = false, kind = null, label =
     text.append(b, ' ');
   }
   text.append(msg);
+  // New message: focus left on the old Undo (it stays even once hidden) would
+  // otherwise hold this one open with nothing to re-arm it.
+  if (el.contains(document.activeElement)) document.activeElement.blur();
   $('toast-undo').classList.toggle('hidden', !canUndo);
   el.dataset.kind = error ? 'error' : kind || 'info';
   el.classList.remove('hidden');
   glitch(el);
-  clearTimeout(toastTimer);
   toastMs = error ? 6000 : 4000;
-  toastTimer = setTimeout(hideToast, toastMs);
+  armToast();
 }
 
 const hideToast = () => $('toast').classList.add('hidden');
 // It waits while pointed at or focused, so Undo can be reached without racing it.
-for (const ev of ['pointerenter', 'focusin']) $('toast').addEventListener(ev, () => clearTimeout(toastTimer));
-for (const ev of ['pointerleave', 'focusout']) {
-  $('toast').addEventListener(ev, () => {
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, toastMs);
-  });
+let toastHovered = false;
+function armToast() {
+  clearTimeout(toastTimer);
+  if (toastHovered || $('toast').contains(document.activeElement)) return; // pointerleave/focusout re-arm it
+  toastTimer = setTimeout(hideToast, toastMs);
 }
+$('toast').addEventListener('pointerenter', () => { toastHovered = true; clearTimeout(toastTimer); });
+$('toast').addEventListener('pointerleave', () => { toastHovered = false; armToast(); });
+$('toast').addEventListener('focusin', () => clearTimeout(toastTimer));
+// relatedTarget: where focus goes; still inside the toast means keep waiting.
+$('toast').addEventListener('focusout', (e) => { if (!$('toast').contains(e.relatedTarget)) setTimeout(armToast, 0); });
 
 // ------------------------------------------------------------ input
 
@@ -585,11 +595,21 @@ for (const ev of ['keydown', 'keyup']) {
     if (e.key === ' ' && !$('empty').classList.contains('hidden')) e.stopPropagation();
   });
 }
+// Busy flag rather than disabled: disabling the focused button would drop keyboard focus.
+let landingRetrying = false;
 $('landing-retry').onclick = async () => {
-  $('landing-retry').disabled = true;
+  if (landingRetrying) return;
+  const btn = $('landing-retry');
+  landingRetrying = true;
+  btn.setAttribute('aria-disabled', 'true');
+  btn.textContent = 'Trying…';
   exhausted = false;
   await fillQueue();
-  $('landing-retry').disabled = false;
+  landingRetrying = false;
+  btn.removeAttribute('aria-disabled');
+  btn.textContent = '↻ Try again';
+  // Worked: the note is gone, so hand focus to Start instead of a hidden button.
+  if (document.activeElement === btn && $('landing-note').classList.contains('hidden')) $('btn-start').focus();
   if (!feedError && !started) prefetchSections();
 };
 $('mute').onclick = () => setMuted(!muted);
@@ -901,8 +921,7 @@ async function begin({ route = null } = {}) {
       queue = [it, ...queue.filter((q) => q.key !== it.key)];
     } catch { /* gone or no trailer anymore: just continue the section */ }
   }
-  await (queue.length ? null : fillQueue());
-  next();
+  next(); // fills the queue first when it's empty (awaiting it here too would fetch twice after a failure)
 }
 
 function goLanding() {
