@@ -787,7 +787,6 @@ details summary { cursor: pointer; color: var(--dim); font-size: 13px; margin: 6
 
 h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 .gradient-text { filter: drop-shadow(0 0 18px rgba(255, 43, 214, 0.45)); }
-.brand img { filter: drop-shadow(0 0 8px rgba(255, 43, 214, 0.6)); }
 
 .primary { color: #16001a; border-color: var(--neon-pink); box-shadow: var(--glow-pink); text-transform: uppercase; letter-spacing: 0.06em; }
 .primary:hover { color: #16001a; }
@@ -912,21 +911,6 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 .hero-img.glitch { animation: glitch-img 0.55s steps(1, end); }
 
-/* Logo: a twitch on hover, and now and then on its own. */
-@keyframes glitch-logo {
-  0%, 100% { translate: 0; }
-  20% { translate: -2px 1px; filter: drop-shadow(-2px 0 var(--neon-cyan)) drop-shadow(2px 0 var(--neon-pink)); }
-  40% { translate: 2px -1px; filter: drop-shadow(2px 0 var(--neon-cyan)) drop-shadow(-2px 0 var(--neon-pink)); }
-  60% { translate: -1px 0; filter: drop-shadow(-1px 0 var(--neon-cyan)) drop-shadow(1px 0 var(--neon-pink)); }
-}
-@keyframes glitch-logo-idle {
-  0%, 96%, 100% { translate: 0; }
-  97% { translate: -2px 1px; filter: drop-shadow(-2px 0 var(--neon-cyan)) drop-shadow(2px 0 var(--neon-pink)); }
-  98% { translate: 2px -1px; filter: drop-shadow(2px 0 var(--neon-cyan)) drop-shadow(-2px 0 var(--neon-pink)); }
-  99% { translate: -1px 0; }
-}
-.brand img { animation: glitch-logo-idle 11s 4s infinite; }
-.brand:hover img { animation: glitch-logo 0.35s steps(1, end) 2; }
 
 /* Faint scanlines over the hero backdrop. */
 .hero-shade::after {
@@ -935,7 +919,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glitch, .hero h2, .hero-img.glitch, .brand img, .brand:hover img, #loading, #loading i, #unmute { animation: none !important; }
+  .glitch, .hero h2, .hero-img.glitch, #loading, #loading i, #unmute { animation: none !important; }
 }
 
 /* ---------- your lists (lists.html) ---------- */
