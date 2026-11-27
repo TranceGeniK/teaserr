@@ -129,8 +129,9 @@ class SeerrError extends Error {
 }
 
 // A 4xx says this title can't be had; anything else (5xx, timeout, network,
-// rate limiting) is Seerr having a moment and worth retrying.
-const isBadTitle = (e) => e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+// rate limiting, a rejected or rotated API key) is Seerr having a moment and
+// worth retrying.
+const isBadTitle = (e) => e.status >= 400 && e.status < 500 && ![401, 403, 408, 429].includes(e.status);
 
 async function seerr(method, p, { query, body, base = CFG.seerrUrl, key = CFG.apiKey } = {}) {
   if (!base || !key) throw new SeerrError(503, 'Reelseerr is not connected to Seerr yet');
@@ -444,7 +445,10 @@ function sourceAllowed(id) {
   return true;
 }
 
-async function nextCandidate(sec) {
+// gen: the feed generation the build started in. Once settings reset the
+// feeds, a build still running must not take titles off the fresh lists.
+async function nextCandidate(sec, gen = feedGeneration) {
+  if (gen !== feedGeneration) return null;
   maybeResetSection(sec);
   // Titles a Seerr hiccup kept from being built: try them again first, a minute later.
   if (sec.requeue.length && Date.now() - sec.failedAt > 60 * 1000) return sec.requeue.shift();
@@ -465,13 +469,15 @@ async function nextCandidate(sec) {
       try {
         more = await src.refill();
       } catch (e) {
-        // Seerr hiccup: skip this source for now, but don't write it off.
         log(`source ${id} failed:`, e.message);
+        if (gen !== feedGeneration) return null; // reset meanwhile: the fresh source owes nothing to the old one
+        // Seerr hiccup: skip this source for now, but don't write it off.
         if ('page' in src) src.page = Math.max(0, src.page - 1);
         src.retryAt = Date.now() + 60 * 1000;
         failed = true;
         break;
       }
+      if (gen !== feedGeneration) return null;
       if (!more) break;
     }
     if (!src.buf.length) {
@@ -628,7 +634,7 @@ async function buildFeed(sec, n, exclude) {
     const batch = [];
     const seen = new Set();
     while (batch.length < Math.max(n - out.length, 3) + 2) {
-      const c = await nextCandidate(sec);
+      const c = await nextCandidate(sec, gen);
       if (!c) break;
       const key = `${c.mediaType}:${c.id}`;
       if (seen.has(key) || exclude.has(key) || !eligible(c)) continue;
@@ -637,29 +643,38 @@ async function buildFeed(sec, n, exclude) {
       batch.push(c);
     }
     if (!batch.length) break;
-    let hiccups = 0;
+    const failed = []; // Seerr hiccups, not bad titles
+    let answered = 0; // titles Seerr itself answered for (cache hits don't say it's up)
     const items = await Promise.all(
       batch.map(async (c) => {
+        const hit = detailsCache.get(`${c.mediaType}:${c.id}`);
+        const cached = Boolean(hit && Date.now() - hit.t < DETAILS_TTL);
         try {
           const d = await details(c.mediaType, c.id);
+          if (!cached) answered += 1;
           if (!WANTED_STATUS.has(d.mediaInfo?.status)) return null;
           const videos = pickVideos(d);
           if (!videos.length) return null;
           return toItem(c, d, videos, await ratings(c.mediaType, c.id, d), region);
         } catch (e) {
           log(`details ${c.mediaType}:${c.id} failed:`, e.message);
-          if (!isBadTitle(e)) {
-            // Seerr down, not a bad title: give it back instead of losing it,
-            // but only a few times (a title that always fails would come back forever).
-            hiccups += 1;
+          if (isBadTitle(e)) answered += 1;
+          else {
+            failed.push(c);
             served.delete(`${c.mediaType}:${c.id}`);
-            c.retries = (c.retries || 0) + 1;
-            if (gen === feedGeneration && c.retries < 3) sec.requeue.push(c);
           }
           return null;
         }
       }),
     );
+    // Nothing Seerr answered for in this batch: it looks down, not just slow on one title.
+    const outage = failed.length > 0 && answered === 0;
+    for (const c of failed) {
+      // Give it back instead of losing it, but only a few times (a title that
+      // always fails would come back forever); a longer outage gets more tries.
+      c.retries = (c.retries || 0) + 1;
+      if (gen === feedGeneration && c.retries < (outage ? 10 : 3)) sec.requeue.push(c);
+    }
     for (const it of items) {
       if (!it) continue;
       if (out.length < n) out.push(it);
@@ -668,11 +683,12 @@ async function buildFeed(sec, n, exclude) {
       else if (gen === feedGeneration) sec.ready.push(it);
       else served.delete(it.key);
     }
-    if (hiccups) {
+    if (gen !== feedGeneration) break; // settings reset the feeds meanwhile
+    if (failed.length) {
       sec.failedAt = Date.now(); // requeued titles wait a minute
-      // Every title failing: Seerr is down, don't burn through the rest of the
-      // lists. One slow title alone must not cut the feed short.
-      if (hiccups === batch.length) break;
+      // Seerr down: don't burn through the rest of the lists. One slow title
+      // alone must not cut the feed short.
+      if (outage) break;
     }
   }
   return out;
@@ -758,9 +774,14 @@ async function feed(sec, n, exclude) {
   // Only wait for a build when nothing is ready; the page asks again soon.
   // A warm-up build ahead in the chain may have filled the pool meanwhile.
   if (!out.length) {
-    out.push(...(await chain(sec, () => {
+    out.push(...(await chain(sec, async () => {
       const ready = takeReady(sec, n, exclude);
-      return ready.length ? ready : buildFeed(sec, n, exclude);
+      if (ready.length) return ready;
+      const gen = feedGeneration;
+      const built = await buildFeed(sec, n, exclude);
+      // Cut short by a settings reset: build again on the fresh lists, or the
+      // page would take the empty answer for a section that ran dry.
+      return built.length || gen === feedGeneration ? built : buildFeed(sec, n, exclude);
     })));
   }
   for (const it of out) {
@@ -826,13 +847,15 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
   // doesn't hand the same trailer out again right away.
   // Its hand-out record stays too: takeReady() checks it, not served, for the
   // other sections' ready pools.
+  // A decision keeps the hand-out record as well: decided titles are filtered
+  // out anyway, and an undo needs it to put the title back if the page then
+  // releases it unseen.
   if (action === 'seen') {
     served.set(key, Date.now());
     const h = handedOut.get(key);
     if (h) h.at = Date.now();
   } else {
     served.delete(key);
-    handedOut.delete(key);
   }
 
   if (action === 'add') {
@@ -869,13 +892,11 @@ async function act({ mediaType, tmdbId, action, title, profileId }) {
     state.decisions[key] = { action, at: Date.now(), title, requestId: req?.id, mediaId: req?.media?.id, ownsMedia: !preexisting };
     for (const src of recSources) src.addSeed({ mediaType, id: tmdbId, title });
     log(`requested ${key} ${title || ''} (request ${req?.id}${profileName ? `, profile ${profileName}` : ''})`);
-  } else if (['skip', 'later', 'unplayable'].includes(action)) {
-    state.decisions[key] = { action, at: Date.now(), title };
   } else if (action === 'seen') {
     // Watched to the end without a decision: may come back in a later session.
     return { ok: true };
   } else {
-    throw new SeerrError(400, 'unknown action');
+    state.decisions[key] = { action, at: Date.now(), title };
   }
   saveState();
   return { ok: true };
@@ -919,7 +940,9 @@ async function undo({ mediaType, tmdbId }) {
   // The page shows it again: keep other sections from handing it out meanwhile
   // (served for builds; a hand-out record for copies already in ready pools).
   served.set(key, Date.now());
-  if (!handedOut.has(key)) handedOut.set(key, { sec: null, item: null, gen: feedGeneration, at: Date.now() });
+  const h = handedOut.get(key);
+  if (h) h.at = Date.now(); // kept by act(): a release puts the title back in its section
+  else handedOut.set(key, { sec: null, item: null, gen: feedGeneration, at: Date.now() });
   saveState();
   return { ok: true };
 }
