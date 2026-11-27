@@ -394,7 +394,7 @@ body.pre #backdrop { display: none; }
 .card strong { font-size: 15px; color: #fff; }
 .card span.card-text { font-size: 12.5px; color: var(--dim); line-height: 1.35; }
 .card:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); transform: translateY(-2px); }
-.card[aria-checked="true"] {
+.card.current {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), 0 12px 30px color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -826,7 +826,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 
 .card { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface) 70%); }
 .card .card-ico { box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); }
-.card[aria-checked="true"] {
+.card.current {
   box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 44px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .card:hover { border-color: var(--accent); }
@@ -877,7 +877,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 @media (hover: none) {
   .act:hover:not(.flash) { background: var(--surface); box-shadow: 0 0 10px rgba(var(--rgb), 0.22), inset 0 0 12px rgba(var(--rgb), 0.06); }
   .card:hover { transform: none; }
-  .card:hover:not([aria-checked="true"]) { border-color: var(--border); }
+  .card:hover:not(.current) { border-color: var(--border); }
   #tabs button:hover:not([aria-selected="true"]), #empty-tabs button:hover:not([aria-selected="true"]) { border-color: var(--border); color: var(--text); }
 }
 
@@ -1041,7 +1041,12 @@ body.lists-page .topbar .pill { white-space: nowrap; }
 .tab-add:hover { color: var(--neon-cyan-hi); border-style: solid; box-shadow: var(--glow-cyan); }
 a.card { text-decoration: none; color: inherit; }
 .card-add { border-style: dashed !important; }
-.card-add .card-ico { color: var(--neon-cyan); }
+.card-add .card-ico { color: var(--neon-cyan); position: relative; }
+/* Drawn, not a "＋" glyph: the font's glyph sits off-center in the box. */
+.card-ico.plus::before, .card-ico.plus::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 2px; background: currentColor; transform: translate(-50%, -50%);
+}
+.card-ico.plus::after { transform: translate(-50%, -50%) rotate(90deg); }
 @media (pointer: coarse) {
   .toggle, .chip-x, .seg span { min-height: 38px; display: inline-flex; align-items: center; }
   .tab-add { min-height: 40px; }

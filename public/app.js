@@ -55,14 +55,16 @@ document.addEventListener('pointerdown', liftAutoplayMute, true);
 document.addEventListener('keydown', liftAutoplayMute, true);
 $('unmute').onclick = liftAutoplayMute;
 
-$('btn-start').onclick = () => {
+// Start, or a section card: the tour first on a first visit.
+function startWatching() {
   if (localStorage.getItem('reelseerr.toured')) return begin();
   tourIdx = 0;
   renderTour();
   $('landing').classList.add('hidden');
   $('tour').classList.remove('hidden');
   $('tour-next').focus();
-};
+}
+$('btn-start').onclick = startWatching;
 
 (async () => {
   try {

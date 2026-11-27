@@ -14,16 +14,15 @@ const SECTION_ICON = { trending: '🔥', upcoming: '📅', recommended: '✨', p
 function renderCards() {
   const own = Object.assign(document.createElement('a'), { className: 'card card-add', href: 'lists.html' });
   own.append(
-    Object.assign(document.createElement('span'), { className: 'card-ico', textContent: '＋' }),
+    Object.assign(document.createElement('span'), { className: 'card-ico plus' }),
     Object.assign(document.createElement('strong'), { textContent: sections.some((s) => s.list) ? 'Your lists' : 'Build a list' }),
     Object.assign(document.createElement('span'), { className: 'card-text', textContent: 'Genres, years, services… the filters of Seerr’s Discover page' }),
   );
   const cards = sections.map((s) => {
     const b = document.createElement('button');
-    b.className = 'card';
-    b.role = 'radio';
+    b.type = 'button';
+    b.className = s.id === section ? 'card current' : 'card';
     b.dataset.section = s.id;
-    b.setAttribute('aria-checked', String(s.id === section));
     const ico = document.createElement('span');
     ico.className = 'card-ico';
     ico.textContent = SECTION_ICON[s.id] || (s.list ? '🎞️' : '🎬');
@@ -33,7 +32,7 @@ function renderCards() {
     d.className = 'card-text';
     d.textContent = SECTION_BLURB[s.id] || (s.list ? `Your list · ${(s.mediaTypes || []).map((t) => (t === 'tv' ? 'Series' : 'Movies')).join(' & ')}` : '');
     b.append(ico, t, d);
-    b.onclick = () => switchSection(s.id);
+    b.onclick = () => { switchSection(s.id); startWatching(); }; // a click plays that section, like Start
     return b;
   });
   // Lists are the admins' to build; everyone watches them.
