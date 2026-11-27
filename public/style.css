@@ -7,6 +7,7 @@
   --ink-600: #3d3459;
   --ink-500: #6f6894;
   --ink-400: #9a94bd;
+  --faint: #8b84b0; /* small secondary text: ink-500 is under 4.5:1 on the background */
   --ink-300: #cfcae6;
   --ink-100: #f6f4ff;
 
@@ -243,15 +244,22 @@ h1 { font-size: 26px; line-height: 1.15; margin: 12px 0 6px; color: #fff; }
 .act.add:hover, .act.add.flash { background: var(--add-hover); }
 .act:disabled { opacity: 0.4; cursor: default; }
 
-#keys, #attribution { color: var(--ink-500); font-size: 12px; margin: 0; text-align: center; text-wrap: balance; }
+#keys, #attribution { color: var(--faint); font-size: 12px; margin: 0; text-align: center; text-wrap: balance; }
 .hero .lead, .tour-card h2, .tour-card p, #empty h2, #empty p, .group small, .field small { text-wrap: pretty; }
 .hero .lead, .tour-card h2, #empty p { text-wrap: balance; }
 #attribution a { color: inherit; }
 
-#swipe-hint { display: none; color: var(--ink-500); font-size: 12px; margin: 0; text-align: center; }
+#swipe-hint { display: none; color: var(--faint); font-size: 12px; margin: 0; text-align: center; }
 #panel-foot { display: flex; justify-content: center; gap: 8px; }
 
 /* ---------- shared controls ---------- */
+
+/* Keyboard focus: the same neon ring everywhere (text fields keep their glow). */
+:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
+.primary:focus-visible, .act.add:focus-visible { outline-color: #fff; outline-offset: 3px; }
+#tabs button:focus-visible, #home-link:focus-visible { outline-offset: -3px; } /* the tab row clips what sticks out */
+.poster:focus-visible { outline: none; }
+#overview:focus-visible { outline-offset: 4px; }
 
 .pill {
   border: 1px solid var(--border); background: rgba(15, 13, 26, 0.75); color: var(--text); border-radius: 0;
@@ -393,10 +401,10 @@ body.pre #backdrop { display: none; }
   content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; color: #fff;
   background: rgba(7, 6, 13, 0.55); opacity: 0; transition: opacity 0.2s;
 }
-.poster:hover .art { transform: scale(1.04); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5), 0 0 0 2px var(--primary); }
-.poster:hover .art::after { opacity: 1; }
+.poster:hover .art, .poster:focus-visible .art { transform: scale(1.04); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5), 0 0 0 2px var(--primary); }
+.poster:hover .art::after, .poster:focus-visible .art::after { opacity: 1; }
 .poster .p-title { display: block; font-size: 13px; font-weight: 600; margin-top: 7px; color: var(--ink-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.poster .p-year { font-size: 12px; color: var(--ink-500); }
+.poster .p-year { font-size: 12px; color: var(--faint); }
 
 .tour-card {
   width: min(440px, 100%); background: var(--surface); border: 1px solid var(--border);
@@ -662,7 +670,7 @@ body.setup .feed-more { display: none; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; border: 0; padding: 0; }
 .field > span, .field legend { font-weight: 700; font-size: 14px; padding: 0; color: var(--ink-300); }
 .field em { font-weight: 400; color: var(--dim); font-style: normal; }
-.field small, .group small { color: var(--ink-500); font-size: 12.5px; line-height: 1.4; }
+.field small, .group small { color: var(--faint); font-size: 12.5px; line-height: 1.4; }
 .field small.locked { color: var(--later); }
 .field code { background: var(--ink-700); border-radius: 0; padding: 0 4px; color: var(--ink-100); }
 
@@ -765,7 +773,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 .card:hover { border-color: var(--accent); }
 
-.poster:hover .art { box-shadow: var(--glow-cyan); }
+.poster:hover .art, .poster:focus-visible .art { box-shadow: var(--glow-cyan); }
 
 .tour-icon { background: transparent; border: 1px solid var(--neon-pink); box-shadow: var(--glow-pink); }
 .tour-card { box-shadow: 0 0 0 1px rgba(255, 43, 214, 0.35), 0 0 60px rgba(255, 43, 214, 0.12), 0 30px 80px rgba(0, 0, 0, 0.7); }
@@ -805,6 +813,7 @@ h1, .hero h2, .tour-card h2, .settings h1 { letter-spacing: 0.01em; }
 }
 .check input:checked { border-color: var(--neon-pink); box-shadow: 0 0 10px rgba(255, 43, 214, 0.6); }
 .check input:checked::after { content: ""; width: 8px; height: 8px; background: var(--neon-pink); }
+.check input:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
 
 /* Touch screens keep :hover after a tap: don't leave buttons lit up. */
 @media (hover: none) {

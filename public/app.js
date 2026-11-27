@@ -205,7 +205,13 @@ function render(item) {
   ov.textContent = item.overview;
   ov.classList.remove('open');
   // Long descriptions are clamped on desktop: click to read the rest.
-  requestAnimationFrame(() => ov.classList.toggle('clamped', ov.scrollHeight > ov.clientHeight + 2));
+  requestAnimationFrame(() => {
+    const clamped = ov.scrollHeight > ov.clientHeight + 2;
+    ov.classList.toggle('clamped', clamped);
+    // Reachable with Tab only when there's more to read (Enter opens it).
+    if (clamped) ov.tabIndex = 0; else ov.removeAttribute('tabindex');
+    ov.title = clamped ? 'Read more' : '';
+  });
   $('seerr-link').href = item.seerrLink;
   renderProfiles(item.mediaType);
   $('backdrop').style.backgroundImage = item.backdrop ? `url("${item.backdrop}")` : 'none';
@@ -567,6 +573,10 @@ $('overview').onclick = (e) => {
   if (!ov.classList.contains('clamped') && !ov.classList.contains('open')) return;
   ov.classList.toggle('open');
   ov.classList.toggle('clamped', !ov.classList.contains('open'));
+  ov.title = ov.classList.contains('open') ? 'Show less' : 'Read more';
+};
+$('overview').onkeydown = (e) => {
+  if (e.key === 'Enter') e.currentTarget.click();
 };
 $('section-select').onchange = (e) => {
   switchSection(e.target.value);
@@ -770,6 +780,7 @@ function renderStats(st) {
 // ------------------------------------------------------------ tour
 
 const touch = matchMedia('(pointer: coarse)').matches;
+if (!touch) $('unmute').textContent = '🔇 Click for sound';
 
 function tourSteps() {
   return [
@@ -883,6 +894,7 @@ function goLanding() {
   document.body.classList.add('pre');
   $('empty').classList.add('hidden');
   $('landing').classList.remove('hidden');
+  document.title = 'Reelseerr';
   heroSig = '';
   renderCards();
   renderHero();
