@@ -205,7 +205,7 @@ async function begin({ route = null } = {}) {
     $('landing').classList.add('hidden');
     $('tour').classList.add('hidden');
   };
-  if (route) toFeed(); else swapView(toFeed); // a reload lands straight on the feed: nothing to animate
+  if (route) toFeed(); else swapView(toFeed, 'crt'); // a reload lands straight on the feed: nothing to animate
   hideEmpty();
   setMuted(muted);
   const activated = navigator.userActivation ? navigator.userActivation.hasBeenActive : !route;

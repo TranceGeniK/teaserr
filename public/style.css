@@ -1118,16 +1118,43 @@ a.card { text-decoration: none; color: inherit; }
 .block-note { display: block; margin: -6px 0 10px; }
 
 /* Page transitions: the old page sinks back and fades, the new one rises in; the brand
-   mark glides between its places. Only opacity and transform, so the GPU keeps it smooth.
-   Browsers without View Transitions just switch pages. */
+   icon glides between its places. Starting to watch (landing -> feed) is a CRT switching
+   channel instead: the landing squeezes into a neon line that opens into the player.
+   Transforms and opacity only, so it stays smooth on big screens. The opt-in is also inline
+   in each page's head (see the .html files). */
 @view-transition { navigation: auto; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .topbar .brand, #landing .brand, #home-link { view-transition-name: brand; }
-  body.pre #home-link, body:not(.pre) #landing .brand { view-transition-name: none; } /* one at a time */
+  /* The icon only: the label sits on either side of it depending on the page. */
+  .topbar .brand img, #landing .brand img, #home-link img { view-transition-name: brand; }
+  body.pre #home-link img, body:not(.pre) #landing .brand img { view-transition-name: none; } /* one at a time */
   ::view-transition-old(root) { animation: vt-out 0.2s cubic-bezier(0.4, 0, 1, 1) both; }
   ::view-transition-new(root) { animation: vt-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both; }
-  ::view-transition-group(brand) { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  ::view-transition-group(brand) { z-index: 1; animation-duration: 0.45s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+
+  html.vt-crt::view-transition-group(root) {
+    animation: crt-line 0.56s cubic-bezier(0.4, 0, 0.2, 1) both;
+    background:
+      linear-gradient(90deg, transparent, var(--neon-pink) 20%, #fff 50%, var(--neon-cyan) 80%, transparent) center / 0% 2px no-repeat,
+      radial-gradient(closest-side, rgba(255, 43, 214, 0.5), rgba(0, 229, 255, 0.14) 60%, transparent) center / 0% 70px no-repeat;
+  }
+  html.vt-crt::view-transition-old(root) { animation: crt-off 0.22s cubic-bezier(0.55, 0, 1, 0.45) both; }
+  html.vt-crt::view-transition-new(root) { animation: crt-on 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both; }
 }
 @keyframes vt-out { to { opacity: 0; transform: scale(0.985); } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(10px) scale(1.005); } }
+@keyframes crt-off {
+  0%   { transform: none; opacity: 1; }
+  70%  { transform: scale(1, 0.004); opacity: 1; }
+  100% { transform: scale(0.6, 0.004); opacity: 0; }
+}
+@keyframes crt-on {
+  0%   { transform: scale(0.6, 0.004); opacity: 0; }
+  30%  { transform: scale(1, 0.004); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes crt-line {
+  0%, 18%  { background-size: 0% 2px, 0% 70px; }
+  40%, 52% { background-size: 100% 2px, 100% 70px; }
+  80%, 100% { background-size: 0% 2px, 0% 70px; }
+}

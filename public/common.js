@@ -3,13 +3,16 @@
 
 const $ = (id) => document.getElementById(id);
 
-// The pages' channel change (style.css), for a view swapped within a page.
-function swapView(change) {
+// The pages' transition (style.css), for a view swapped within a page. `look` names
+// another one: 'crt' for starting to watch.
+function swapView(change, look = null) {
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  const cls = look && `vt-${look}`;
+  if (cls) document.documentElement.classList.add(cls);
   // Cut short (another transition, the page arriving or leaving): the change still happens.
   const t = document.startViewTransition(change);
   t.ready.catch(() => {});
-  t.finished.catch(() => {});
+  t.finished.catch(() => {}).finally(() => { if (cls) document.documentElement.classList.remove(cls); });
 }
 
 // To the sign-in page, and back to this page as it is now afterwards.
